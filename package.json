@@ -1,0 +1,20 @@
+{
+  "name": "roto-config",
+  "productName": "roto-config",
+  "version": "0.1.0",
+  "description": "Clean-source companion app for the Melbourne Instruments Roto Control",
+  "main": "backend/main.mjs",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "start": "electron ."
+  },
+  "license": "MIT",
+  "dependencies": {
+    "serialport": "^12.0.0",
+    "usb": "^2.14.0"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0"
+  }
+}
