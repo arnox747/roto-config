@@ -19,7 +19,8 @@ test('frame constants match the wire protocol', () => {
     assert.equal(protocol.MIDI, 0x02);
     assert.equal(protocol.MIDI_GET_CURRENT_SETUP, 0x01);
     assert.equal(protocol.MIDI_GET_SETUP, 0x02);
-    assert.equal(protocol.MIDI_SET_SETUP_NAME, 0x03);
+    assert.equal(protocol.MIDI_SET_SETUP, 0x03);
+    assert.equal(protocol.MIDI_SET_SETUP_NAME, 0x04);
     assert.equal(protocol.MIDI_GET_KNOB_CONTROL_CONFIG, 0x05);
     assert.equal(protocol.MIDI_GET_SWITCH_CONTROL_CONFIG, 0x06);
     assert.equal(protocol.MIDI_SET_KNOB_CONTROL_CONFIG, 0x07);
