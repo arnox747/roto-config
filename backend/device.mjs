@@ -4,6 +4,7 @@
 //
 
 import { protocol } from './protocol.mjs';
+import { registerUpgradeIntent } from './firmware-manager.mjs';
 
 const RESPONSE_TIMEOUT_MS = 10000;
 
@@ -265,27 +266,30 @@ export async function connectDevice({ id, createPort, events }) {
         port.open();
     });
 
+    // Send a request { payload, expectBytes, handler?, errorHandler?, timeoutMs? }.
+    // A handler that returns a new request descriptor continues the
+    // transaction (used for START / write / END config updates).
+    function sendRequest(request, timeoutMs) {
+        return new Promise((resolve, reject) => {
+            if (closed) {
+                reject(new Error('Device is not connected'));
+                return;
+            }
+            requestQueue.push({ request: timeoutMs ? { ...request, timeoutMs } : request, resolve, reject });
+            considerSendingRequest();
+        });
+    }
+
     return {
         id,
 
         isConnected: () => port.isOpen && !closed,
 
-        // Send a request { payload, expectBytes, handler?, errorHandler?, timeoutMs? }.
-        // A handler that returns a new request descriptor continues the
-        // transaction (used for START / write / END config updates).
-        request: (request, timeoutMs) =>
-            new Promise((resolve, reject) => {
-                if (closed) {
-                    reject(new Error('Device is not connected'));
-                    return;
-                }
-                requestQueue.push({ request: timeoutMs ? { ...request, timeoutMs } : request, resolve, reject });
-                considerSendingRequest();
-            }),
+        request: sendRequest,
 
         close: () => {
             closed = true;
-            clearTimeout();
+            clearResponseTimeout();
             requestInFlight = false;
             const error = new Error('Device disconnected');
             for (const entry of requestQueue.splice(0))
@@ -294,5 +298,44 @@ export async function connectDevice({ id, createPort, events }) {
                 port.close();
             events.onDisconnected?.({ id });
         },
+
+        installFirmware: () => {
+            events.onFirmwareUpdating?.();
+            registerUpgradeIntent(() => events.onFirmwareUpdated?.());
+            return sendRequest(protocol.maintenanceRebootRequest());
+        },
+
+        getVersion: () => sendRequest(protocol.getVersion()),
+        getMode: () => sendRequest(protocol.getMode()),
+        setMode: (mode, firstVisibleControlIndex) => sendRequest(protocol.setMode(mode, firstVisibleControlIndex)),
+        factoryReset: () => sendRequest(protocol.factoryReset()),
+
+        // MIDI
+
+        midiGetCurrentSetup: () => sendRequest(protocol.midiGetCurrentSetup()),
+        midiGetSetup: (setupIndex) => sendRequest(protocol.midiGetSetup(setupIndex)),
+        midiSetSetupName: (setupIndex, setupName) => sendRequest(protocol.midiSetSetupName(setupIndex, setupName)),
+        midiGetKnobConfig: (setupIndex, index) => sendRequest(protocol.midiGetKnobConfig(setupIndex, index)),
+        midiSetKnobConfig: (setupIndex, index, config) => sendRequest(protocol.midiSetKnobConfig(setupIndex, index, config)),
+        midiGetButtonConfig: (setupIndex, index) => sendRequest(protocol.midiGetButtonConfig(setupIndex, index)),
+        midiSetButtonConfig: (setupIndex, index, config) => sendRequest(protocol.midiSetButtonConfig(setupIndex, index, config)),
+        midiClearKnobConfig: (setupIndex, index) => sendRequest(protocol.midiClearKnobConfig(setupIndex, index)),
+        midiClearButtonConfig: (setupIndex, index) => sendRequest(protocol.midiClearButtonConfig(setupIndex, index)),
+
+        // PLUGIN
+
+        pluginGetCurrentPlugin: () => sendRequest(protocol.pluginGetCurrentPlugin()),
+        pluginGetFirstPlugin: () => sendRequest(protocol.pluginGetFirstPlugin()),
+        pluginGetNextPlugin: () => sendRequest(protocol.pluginGetNextPlugin()),
+        pluginGetPlugin: (pluginHash) => sendRequest(protocol.pluginGetPlugin(pluginHash)),
+        pluginAddPlugin: (pluginHash, pluginName) => sendRequest(protocol.pluginAddPlugin(pluginHash, pluginName)),
+        pluginSetPluginName: (pluginHash, name) => sendRequest(protocol.pluginSetPluginName(pluginHash, name)),
+        pluginClearPlugin: (pluginHash) => sendRequest(protocol.pluginClearPlugin(pluginHash)),
+        pluginGetKnobConfig: (pluginHash, index) => sendRequest(protocol.pluginGetKnobConfig(pluginHash, index)),
+        pluginSetKnobConfig: (pluginHash, index, config) => sendRequest(protocol.pluginSetKnobConfig(pluginHash, index, config)),
+        pluginGetButtonConfig: (pluginHash, index) => sendRequest(protocol.pluginGetButtonConfig(pluginHash, index)),
+        pluginSetButtonConfig: (pluginHash, index, config) => sendRequest(protocol.pluginSetButtonConfig(pluginHash, index, config)),
+        pluginClearKnobConfig: (pluginHash, index) => sendRequest(protocol.pluginClearKnobConfig(pluginHash, index)),
+        pluginClearButtonConfig: (pluginHash, index) => sendRequest(protocol.pluginClearButtonConfig(pluginHash, index)),
     };
 }

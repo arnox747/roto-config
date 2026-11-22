@@ -185,6 +185,8 @@ test('firmwareInstall reports a flash mismatch via the error callback', async ()
     await dev.open();
 
     let error;
-    await dev.firmwareInstall(uf2, () => {}, (e) => { error = e; });
+    await assert.rejects(
+        dev.firmwareInstall(uf2, () => {}, (e) => { error = e; }),
+        /mismatch/i);
     assert.match(String(error), /mismatch/i);
 });

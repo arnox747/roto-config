@@ -223,8 +223,9 @@ export class Rp2040USBDevice {
                 const data = await this.readReq(chunk.loadAddress, chunk.chunkPayloadSize);
                 if (data.length !== chunk.payload.length
                     || data.some((b, i) => b !== chunk.payload[i])) {
-                    onError(`Firmware update failed\nFlash mismatch at ${chunk.loadAddress}`);
-                    return;
+                    const error = new Error(`Firmware update failed\nFlash mismatch at ${chunk.loadAddress}`);
+                    onError(error);
+                    throw error;
                 }
                 onProgress(((c + 1) / chunks.length) * 0.5 + 0.5);
             }
