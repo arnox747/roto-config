@@ -300,40 +300,11 @@ function numField(label, value, min, max) {
         el('input', { type: 'number', 'data-field': label, min: String(min), max: String(max), value: String(value ?? 0) }));
 }
 
-function textField(label, value) {
-    return el('div', { class: 'field' },
-        el('label', {}, label),
-        el('input', { type: 'text', 'data-field': label, maxlength: String(NAME_LENGTH), value: value ?? '' }));
-}
-
 function selectField(label, value, options) {
     const select = el('select', { 'data-field': label });
     for (const [val, text] of options)
         select.appendChild(el('option', { value: String(val), ...(String(val) === String(value) ? { selected: '' } : {}) }, text));
     return el('div', { class: 'field' }, el('label', {}, label), select);
-}
-
-function colorField(label, value) {
-    const idx = (typeof value === 'number' && value >= 0 && value < COLOR_SCHEMES.length) ? value : 0;
-    const swatch = el('span', { class: 'swatch', style: `background:${COLOR_SCHEMES[idx].bgColor}` });
-    const name = el('span', { class: 'color-name', style: 'flex:1' }, COLOR_SCHEMES[idx].bgColor);
-    const wrap = el('div', { class: 'field' },
-        el('label', {}, label),
-        el('div', { style: 'display:flex;align-items:center' },
-            swatch,
-            name,
-            el('button', { 'data-color-field': label }, 'Pick…')));
-    wrap.querySelector(`[data-color-field="${label}"]`).addEventListener('click', async () => {
-        const result = await call(api.showColorPickerDialog, `Choose ${label.toLowerCase()}`, idx);
-        if (result && typeof result.response === 'number') {
-            const scheme = getColorScheme(result.response);
-            swatch.style.background = scheme.bgColor;
-            name.textContent = scheme.bgColor;
-            wrap.querySelector(`[data-color-field="${label}"]`).dataset.value = String(result.response);
-        }
-    });
-    wrap.querySelector(`[data-color-field="${label}"]`).dataset.value = String(idx);
-    return wrap;
 }
 
 function nameColorRow(name, colorIdx) {
@@ -350,9 +321,34 @@ function nameColorRow(name, colorIdx) {
             swatch.dataset.value = String(result.response);
         }
     });
-    return el('div', { class: 'field', style: 'display:flex;align-items:flex-end;gap:12px' },
-        el('div', { style: 'flex:1' }, textField('Name', name)),
-        swatch);
+    return el('div', { class: 'field' },
+        el('label', {}, 'Name'),
+        el('div', { style: 'display:flex;align-items:stretch;gap:12px' },
+            el('input', { type: 'text', 'data-field': 'Name', maxlength: String(NAME_LENGTH), style: 'flex:1', value: name ?? '' }),
+            swatch));
+}
+
+// [swatch] ON [swatch] OFF — one row for the button LED colors.
+function ledColorRow(onIdx, offIdx) {
+    const make = (label, idx) => {
+        const i = (typeof idx === 'number' && idx >= 0 && idx < COLOR_SCHEMES.length) ? idx : 0;
+        const swatch = el('button', {
+            class: 'scheme-swatch', 'data-color-field': label,
+            title: label, style: `background:${COLOR_SCHEMES[i].bgColor}`,
+        });
+        swatch.dataset.value = String(i);
+        swatch.addEventListener('click', async () => {
+            const result = await call(api.showColorPickerDialog, `Choose ${label.toLowerCase()}`, i);
+            if (result && typeof result.response === 'number') {
+                swatch.style.background = getColorScheme(result.response).bgColor;
+                swatch.dataset.value = String(result.response);
+            }
+        });
+        return swatch;
+    };
+    return el('div', { class: 'field', style: 'display:flex;align-items:center;gap:8px' },
+        make('LED on color', onIdx), el('span', {}, 'ON'),
+        make('LED off color', offIdx), el('span', {}, 'OFF'));
 }
 
 function noteField(label, value) {
@@ -448,9 +444,7 @@ function renderConfig() {
 
     if (!isKnob) {
         // Buttons (MIDI and plugin) have LED on/off colors.
-        parts.push(el('div', { class: 'field row2' },
-            el('div', {}, colorField('LED on color', c ? c.ledOnColor : 0)),
-            el('div', {}, colorField('LED off color', c ? c.ledOffColor : 0))));
+        parts.push(ledColorRow(c ? c.ledOnColor : 0, c ? c.ledOffColor : 0));
         if (isMidi) parts.push(noteField('Note (param)', c ? c.controlParam : 0));
     }
 

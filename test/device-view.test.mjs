@@ -215,16 +215,17 @@ test('plugin knob config hides MIDI-only and protocol-only fields', async () => 
     for (const hidden of ['Mode', 'Channel', 'Mapped param', 'Macro param', 'Param hash (hex)'])
         assert.ok(!labels.includes(hidden), `${hidden} is not shown for plugin knobs`);
     assert.ok(shim.byId['config-panel'].querySelector('[data-color-field="Color scheme"]'), 'color scheme swatch shown');
-    assert.ok(!labels.includes('LED on color'), 'no LED on/off colors on knobs');
+    assert.ok(!shim.byId['config-panel'].querySelector('[data-color-field="LED on color"]'), 'no LED on/off colors on knobs');
 });
 
 test('plugin button config shows LED on/off colors', async () => {
     const shim = await connectedPlugin();
     dev(shim).querySelector('#switch_0 .button').dispatch('click');
-    const labels = panelLabels(shim);
-    assert.ok(labels.includes('LED on color'), 'LED on color shown');
-    assert.ok(labels.includes('LED off color'), 'LED off color shown');
-    assert.ok(!labels.includes('Note (param)'), 'note field is MIDI-only');
+    const panel = shim.byId['config-panel'];
+    assert.ok(panel.querySelector('[data-color-field="LED on color"]'), 'LED on swatch shown');
+    assert.ok(panel.querySelector('[data-color-field="LED off color"]'), 'LED off swatch shown');
+    assert.ok(!panelLabels(shim).includes('LED on color'), 'no labels, hex, or Pick links');
+    assert.ok(!panelLabels(shim).includes('Note (param)'), 'note field is MIDI-only');
 });
 
 test('step names: one field per haptic step, capped at 16, hidden outside Stepped mode', async () => {
