@@ -315,3 +315,25 @@ test('unconfigured button (PUSH) shows no steps field', async () => {
     assert.ok(!panel.querySelector('[data-field="Steps"]'), 'PUSH has no steps');
     assert.ok(panel.querySelectorAll('.steps input').length === 0, 'PUSH has no step names');
 });
+
+test('changing Type re-renders fields immediately, without saving', async () => {
+    const shim = await connectedPlugin();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    const panel = shim.byId['config-panel'];
+    assert.ok(panel.querySelector('[data-indent-on="Indent 1"]'), 'KNOB type visible initially');
+    const type = panel.querySelector('[data-field="Type"]');
+    type.value = '1';
+    type.dispatch('change');
+    assert.ok(panel.querySelector('[data-field="Steps"]'), 'STEP fields appear after type change');
+    assert.ok(!panel.querySelector('[data-indent-on="Indent 1"]'), 'indents hidden in STEP');
+    assert.equal(shim.state.plugin.knob[0].hapticMode, 1, 'in-memory config updated');
+    assert.ok(!shim.calls.find((c) => c[0] === 'pluginSetKnobConfig'), 'no save on type change');
+    // Step count gates the names table live: 16 -> table shows
+    const steps = panel.querySelector('[data-field="Steps"]');
+    steps.value = '16';
+    steps.dispatch('change');
+    assert.equal(panel.querySelectorAll('.steps input').length, 16, 'table shown at 16 steps');
+    steps.value = '24';
+    steps.dispatch('change');
+    assert.equal(panel.querySelectorAll('.steps input').length, 0, 'table hidden at 24 steps');
+});

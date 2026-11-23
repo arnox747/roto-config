@@ -472,6 +472,22 @@ function renderConfig() {
 
     panel.replaceChildren(...parts);
 
+    // Type and step count gate the visible fields: apply the new value to the
+    // in-memory config and re-render immediately (Save persists to the device).
+    const typeSelect = panel.querySelector('[data-field="Type"]');
+    if (typeSelect)
+        typeSelect.addEventListener('change', () => {
+            config.hapticMode = Number(typeSelect.value);
+            renderConfig();
+        });
+    const stepsInput = panel.querySelector('[data-field="Steps"]');
+    if (stepsInput)
+        stepsInput.addEventListener('change', () => {
+            const v = parseInt(stepsInput.value, 10);
+            if (!Number.isNaN(v)) config.hapticSteps = v;
+            renderConfig();
+        });
+
     $('config-save').addEventListener('click', async () => {
         const form = panel;
         const value = (label) => {
