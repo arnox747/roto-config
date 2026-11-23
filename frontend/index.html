@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>roto-config</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 0; background: #1b1d22; color: #e8e8ea; }
+        h1 { font-size: 18px; padding: 12px 16px; margin: 0; border-bottom: 1px solid #333; }
+        #status { padding: 12px 16px; font-weight: 600; }
+        #log { margin: 0 16px 16px; padding: 12px; background: #12141a; border-radius: 6px; font: 12px ui-monospace, monospace; white-space: pre-wrap; min-height: 200px; }
+    </style>
+</head>
+<body>
+    <h1>roto-config</h1>
+    <div id="status">No Roto devices connected</div>
+    <div id="log"></div>
+    <script>
+        const status = document.getElementById('status');
+        const logEl = document.getElementById('log');
+
+        function log(msg) {
+            const line = typeof msg === 'string' ? msg : JSON.stringify(msg);
+            logEl.textContent += line + '\n';
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        window.backend.on('log', log);
+        window.backend.on('connected', () => { status.textContent = 'Connected'; log('Device connected'); });
+        window.backend.on('disconnected', () => { status.textContent = 'No Roto devices connected'; log('Device disconnected'); });
+        window.backend.on('firmware-update-required', () => log('Firmware update required'));
+        window.backend.on('firmware-updating', () => log('Firmware updating…'));
+        window.backend.on('firmware-updated', () => log('Firmware updated'));
+        window.backend.on('firmware-update-failed', () => log('Firmware update failed'));
+
+        log('Frontend ready');
+        window.backend.onFrontendReady();
+    </script>
+</body>
+</html>
