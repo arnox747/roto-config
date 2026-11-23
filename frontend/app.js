@@ -1,0 +1,627 @@
+//
+// roto-config renderer. No framework: one plain state object, DOM rendering,
+// IPC via the preload-exposed `window.backend` (absent outside Electron).
+//
+
+const api = window.backend || null;
+const CONTROL_COUNT = 40;
+const NAME_LENGTH = 13;
+const STEP_COUNT = 16;
+
+//
+// 24-LED-color palette (index = value stored on the device)
+//
+
+const LED_COLORS = [
+    { name: 'Off', hex: '#000000' },
+    { name: 'White', hex: '#ffffff' },
+];
+[
+    ['#ff2a2a', '#8a1414'], // red
+    ['#ff8c1a', '#8a4a0d'], // orange
+    ['#ffb300', '#8a6600'], // amber
+    ['#ffd500', '#8a7a00'], // yellow
+    ['#9dff00', '#4d8a00'], // chartreuse
+    ['#2aff5e', '#0d8a22'], // green
+    ['#00ffb0', '#008a55'], // spring
+    ['#00e5ff', '#007a8a'], // cyan
+    ['#2ab8ff', '#0d5f8a'], // azure
+    ['#2a6aff', '#122c8a'], // blue
+    ['#a02aff', '#4d0d8a'], // purple
+    ['#ff2ad4', '#8a1273'], // magenta
+].forEach(([bright, dark], i) => {
+    LED_COLORS.push({ name: `Color ${i + 2}`, hex: bright });
+    LED_COLORS.push({ name: `Color ${i + 2} (dim)`, hex: dark });
+});
+
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+function noteName(n) {
+    return NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1);
+}
+
+function hex(bytes) {
+    return Array.from(bytes || []).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(s) {
+    const out = [];
+    for (let i = 0; i + 2 <= s.length; i += 2)
+        out.push(parseInt(s.slice(i, i + 2), 16));
+    return out;
+}
+
+//
+// State
+//
+
+const state = {
+    connected: false,
+    updating: false,
+    version: null,
+    mode: null,
+    tab: 'midi',
+    midi: { setupIndex: 0, setupName: '', knob: [], button: [] },
+    plugin: { hash: null, name: '', type: null, knob: [], button: [] },
+    selected: null, // { scope: 'midi'|'plugin', kind: 'knob'|'button', index }
+};
+
+for (let i = 0; i < CONTROL_COUNT; i++) {
+    state.midi.knob.push(null);
+    state.midi.button.push(null);
+    state.plugin.knob.push(null);
+    state.plugin.button.push(null);
+}
+
+//
+// DOM helpers
+//
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+        if (k === 'class') node.className = v;
+        else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+        else if (v !== null && v !== undefined) node.setAttribute(k, v);
+    }
+    for (const c of children)
+        if (c !== null && c !== undefined) node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    return node;
+}
+
+function logLine(line, cls) {
+    const bar = $('logbar');
+    bar.appendChild(el('span', cls ? { class: cls } : {}, line + '\n'));
+    while (bar.childElementCount > 500) bar.firstChild.remove();
+    bar.scrollTop = bar.scrollHeight;
+}
+
+function toast(message, cls) {
+    const t = el('div', { class: 'toast ' + (cls || '') }, message);
+    $('toasts').appendChild(t);
+    setTimeout(() => t.remove(), 4000);
+}
+
+async function call(fn, ...args) {
+    // Every device call goes through here: toast + log on failure.
+    try {
+        return await fn(...args);
+    } catch (error) {
+        const message = error?.message || String(error);
+        logLine(`Error: ${message}`, 'err');
+        toast(message, 'err');
+        throw error;
+    }
+}
+
+//
+// Status / tabs
+//
+
+function renderStatus() {
+    const status = $('status');
+    status.className = state.updating ? 'updating' : state.connected ? 'connected' : '';
+    $('status-text').textContent =
+        state.updating ? 'Firmware updating… do not disconnect'
+        : state.connected ? 'Connected'
+        : 'No Roto device connected';
+    if (state.version)
+        $('version').textContent = `firmware v${state.version.major}.${state.version.minor}.${state.version.patch} (${state.version.commit})`;
+    else
+        $('version').textContent = '';
+}
+
+function renderTabs() {
+    for (const name of ['midi', 'plugin', 'mix'])
+        $('tab-' + name).classList.toggle('active', state.tab === name);
+    // Reflect the device mode when known: MIX device mode shows the MIX tab.
+    if (state.mode)
+        $('tab-mix').classList.toggle('selected', state.mode === 'MIX');
+}
+
+function setTab(tab) {
+    state.tab = tab;
+    for (const name of ['midi', 'plugin', 'mix'])
+        $('panel-' + name).classList.toggle('active', name === tab);
+    renderTabs();
+    if (tab === 'plugin' && state.plugin.hash && !state.plugin.knob.some((c) => c))
+        loadPluginConfigs();
+}
+
+//
+// MIDI panel
+//
+
+function renderMidi() {
+    $('midi-setup-name').textContent = state.midi.setupName || '(unnamed setup)';
+    const container = $('midi-controls');
+    container.replaceChildren();
+    for (let i = 0; i < CONTROL_COUNT; i++) {
+        const k = state.midi.knob[i];
+        const b = state.midi.button[i];
+        const hasConfig = (k && !k.unconfigured) || (b && !b.unconfigured);
+        const selected = state.selected && state.selected.scope === 'midi' && state.selected.index === i;
+        const row = el('div', { class: `card row${selected ? ' selected' : ''}${hasConfig ? '' : ' unconfigured'}` },
+            el('span', { class: 'idx' }, String(i)),
+            el('span', { class: `name${(k && !k.unconfigured && k.controlName) ? '' : ' empty'}` },
+                (k && !k.unconfigured && k.controlName) || (b && !b.unconfigured && b.controlName) || 'unconfigured'),
+            k && !k.unconfigured ? el('span', { class: 'badge knob' }, 'knob') : null,
+            b && !b.unconfigured ? el('span', { class: 'badge button' }, 'button') : null,
+            hasConfig ? el('span', { class: 'badge configured' }, 'configured') : null,
+            el('button', { onclick: (e) => { e.stopPropagation(); selectControl('midi', 'knob', i); } }, 'Knob'),
+            el('button', { onclick: (e) => { e.stopPropagation(); selectControl('midi', 'button', i); } }, 'Button'),
+        );
+        row.addEventListener('click', () => selectControl('midi', k && !k.unconfigured ? 'knob' : 'button', i));
+        container.appendChild(row);
+    }
+}
+
+//
+// PLUGIN panel
+//
+
+function renderPlugin() {
+    $('plugin-name').textContent =
+        state.plugin.name && state.plugin.hash ? `${state.plugin.name}  [${hex(state.plugin.hash)}]` : 'no plugin loaded';
+    const container = $('plugin-controls');
+    container.replaceChildren();
+    const noPlugin = !state.plugin.hash;
+    if (noPlugin) {
+        container.appendChild(el('div', { class: 'card muted' }, 'Load a plugin (Add / ⏮ / ⏭) to view its control mapping.'));
+        return;
+    }
+    for (let i = 0; i < CONTROL_COUNT; i++) {
+        const k = state.plugin.knob[i];
+        const b = state.plugin.button[i];
+        const hasConfig = (k && !k.unconfigured) || (b && !b.unconfigured);
+        const selected = state.selected && state.selected.scope === 'plugin' && state.selected.index === i;
+        const row = el('div', { class: `card row${selected ? ' selected' : ''}${hasConfig ? '' : ' unconfigured'}` },
+            el('span', { class: 'idx' }, String(i)),
+            el('span', { class: `name${(k && !k.unconfigured && k.controlName) || (b && !b.unconfigured && b.controlName) ? '' : ' empty'}` },
+                (k && !k.unconfigured && k.controlName) || (b && !b.unconfigured && b.controlName) || 'unmapped'),
+            k && !k.unconfigured ? el('span', { class: 'badge knob' }, `param ${k.mappedParam}`) : null,
+            b && !b.unconfigured ? el('span', { class: 'badge button' }, `param ${b.mappedParam}`) : null,
+            el('button', { onclick: (e) => { e.stopPropagation(); selectControl('plugin', 'knob', i); } }, 'Knob'),
+            el('button', { onclick: (e) => { e.stopPropagation(); selectControl('plugin', 'button', i); } }, 'Button'),
+        );
+        row.addEventListener('click', () => selectControl('plugin', 'knob', i));
+        container.appendChild(row);
+    }
+}
+
+//
+// Config panel
+//
+
+function numField(label, value, min, max) {
+    return el('div', { class: 'field' },
+        el('label', {}, label),
+        el('input', { type: 'number', 'data-field': label, min: String(min), max: String(max), value: String(value ?? 0) }));
+}
+
+function textField(label, value) {
+    return el('div', { class: 'field' },
+        el('label', {}, label),
+        el('input', { type: 'text', 'data-field': label, maxlength: String(NAME_LENGTH), value: value ?? '' }));
+}
+
+function selectField(label, value, options) {
+    const select = el('select', { 'data-field': label });
+    for (const [val, text] of options)
+        select.appendChild(el('option', { value: String(val), ...(String(val) === String(value) ? { selected: '' } : {}) }, text));
+    return el('div', { class: 'field' }, el('label', {}, label), select);
+}
+
+function colorField(label, value) {
+    const idx = Math.max(0, Math.min(LED_COLORS.length - 1, value ?? 0));
+    const swatch = el('span', { class: 'swatch', style: `background:${LED_COLORS[idx].hex}` });
+    const wrap = el('div', { class: 'field' },
+        el('label', {}, label),
+        el('div', { style: 'display:flex;align-items:center' },
+            swatch,
+            el('span', { style: 'flex:1' }, `${LED_COLORS[idx].name}`),
+            el('button', { 'data-color-field': label }, 'Pick…')));
+    wrap.querySelector(`[data-color-field="${label}"]`).addEventListener('click', async () => {
+        const result = await call(api.showColorPickerDialog, `Choose ${label.toLowerCase()}`, idx);
+        if (result && typeof result.response === 'number') {
+            wrap.querySelector('.swatch').style.background = LED_COLORS[result.response].hex;
+            wrap.querySelector('span').textContent = LED_COLORS[result.response].name;
+            wrap.querySelector(`[data-color-field="${label}"]`).dataset.value = String(result.response);
+        }
+    });
+    wrap.querySelector(`[data-color-field="${label}"]`).dataset.value = String(idx);
+    return wrap;
+}
+
+function noteField(label, value) {
+    const wrap = el('div', { class: 'field' },
+        el('label', {}, label),
+        el('div', { style: 'display:flex;align-items:center' },
+            el('span', { style: 'flex:1' }, noteName(value ?? 0)),
+            el('button', { 'data-note-field': label }, 'Pick…')));
+    wrap.querySelector(`[data-note-field="${label}"]`).addEventListener('click', async () => {
+        const result = await call(api.showNotePickerDialog, `Choose note for ${label.toLowerCase()}`);
+        if (result && typeof result.response === 'number')
+            wrap.querySelector('span').textContent = noteName(result.response);
+    });
+    return wrap;
+}
+
+function stepsField(value) {
+    const inputs = [];
+    const grid = el('div', { class: 'steps' });
+    for (let i = 0; i < STEP_COUNT; i++) {
+        const input = el('input', { type: 'text', maxlength: String(NAME_LENGTH), value: (value && value[i]) || '', placeholder: `step ${i + 1}` });
+        inputs.push(input);
+        grid.appendChild(input);
+    }
+    return el('div', { class: 'field' }, el('label', {}, 'Step names'), grid);
+}
+
+function renderConfig() {
+    const panel = $('config-panel');
+    const empty = $('config-empty');
+    const sel = state.selected;
+    if (!sel || !state.connected) {
+        panel.style.display = 'none';
+        empty.style.display = '';
+        return;
+    }
+    empty.style.display = 'none';
+    panel.style.display = '';
+
+    const store = sel.scope === 'midi' ? state.midi : state.plugin;
+    const config = store[sel.kind][sel.index];
+    const isMidi = sel.scope === 'midi';
+    const isKnob = sel.kind === 'knob';
+    const c = config && !config.unconfigured ? config : null;
+
+    const parts = [];
+    parts.push(el('div', { class: 'muted' },
+        `${isMidi ? 'MIDI setup' : 'Plugin'} · control ${sel.index} · ${sel.kind}` +
+        (c ? '' : ' · unconfigured')));
+
+    if (!c) {
+        parts.push(el('div', { class: 'muted mt' }, 'This control has no configuration yet. Values below are defaults — save to apply.'));
+    }
+
+    parts.push(textField('Name', c ? c.controlName : ''));
+    const channelOptions = Array.from({ length: 16 }, (_, i) => [i + 1, String(i + 1)]);
+    parts.push(el('div', { class: 'field row2' },
+        el('div', {}, selectField('Mode', c ? c.controlMode : 0, [[0, '0'], [1, '1'], [2, '2'], [3, '3']])),
+        el('div', {}, selectField('Channel', c ? c.controlChannel : 1, channelOptions))));
+
+    if (isMidi) {
+        parts.push(el('div', { class: 'field row2' },
+            el('div', {}, numField('CC / param', c ? c.controlParam : 0, 0, 127)),
+            el('div', {}, numField('NRPN address', c ? c.nrpnAddress : 0, 0, 16383))));
+        parts.push(el('div', { class: 'field row2' },
+            el('div', {}, numField('Min', c ? c.minValue : 0, 0, 65535)),
+            el('div', {}, numField('Max', c ? c.maxValue : 0, 0, 65535))));
+    } else {
+        parts.push(el('div', { class: 'field row2' },
+            el('div', {}, numField('Mapped param', c ? c.mappedParam : 0, 0, 65535)),
+            el('div', {}, selectField('Macro param', c ? (c.macroParam ? 1 : 0) : 0, [[0, 'No'], [1, 'Yes']]))));
+        parts.push(textField('Param hash (hex)', c ? hex(c.paramHash) : ''));
+        parts.push(el('div', { class: 'field row2' },
+            el('div', {}, numField('Min', c ? c.minValue : 0, 0, 65535)),
+            el('div', {}, numField('Max', c ? c.maxValue : 0, 0, 65535))));
+    }
+
+    parts.push(colorField('Color scheme', c ? c.colorScheme : 1));
+
+    if (isMidi && !isKnob) {
+        parts.push(el('div', { class: 'field row2' },
+            el('div', {}, colorField('LED on color', c ? c.ledOnColor : 0)),
+            el('div', {}, colorField('LED off color', c ? c.ledOffColor : 0))));
+        parts.push(noteField('Note (param)', c ? c.controlParam : 0));
+    }
+
+    parts.push(selectField('Haptic mode', c ? c.hapticMode : 0, [[0, 'Continuous'], [1, 'Stepped']]));
+    if (isKnob) {
+        parts.push(el('div', { class: 'field row2' },
+            el('div', {}, numField('Indent 1 (255 = off)', c ? c.hapticIndent1 : 255, 0, 255)),
+            el('div', {}, numField('Indent 2 (255 = off)', c ? c.hapticIndent2 : 255, 0, 255))));
+    }
+    parts.push(numField('Haptic steps', c ? c.hapticSteps : 0, 0, 255));
+    parts.push(stepsField(c ? c.stepNames : null));
+
+    parts.push(el('div', { class: 'field', style: 'display:flex;gap:12px;margin-top:16px' },
+        el('button', { class: 'primary', id: 'config-save' }, 'Save'),
+        el('button', { class: 'danger', id: 'config-clear' }, 'Clear'),
+        el('button', { id: 'config-close' }, 'Close')));
+
+    panel.replaceChildren(...parts);
+
+    $('config-save').addEventListener('click', async () => {
+        const form = panel;
+        const value = (label) => {
+            const node = form.querySelector(`[data-field="${label}"]`);
+            return node ? node.value : undefined;
+        };
+        const number = (label, fallback) => {
+            const v = parseInt(value(label), 10);
+            return Number.isNaN(v) ? fallback : v;
+        };
+        const colorValue = (label, fallback) => {
+            const node = form.querySelector(`[data-color-field="${label}"]`);
+            return node ? parseInt(node.dataset.value, 10) : fallback;
+        };
+        const configOut = {
+            controlMode: number('Mode', 0),
+            controlChannel: number('Channel', 1),
+            minValue: number('Min', 0),
+            maxValue: number('Max', 0),
+            controlName: value('Name') || '',
+            colorScheme: colorValue('Color scheme', 1),
+            hapticMode: number('Haptic mode', 0),
+            hapticSteps: number('Haptic steps', 0),
+            stepNames: Array.from(form.querySelectorAll('.steps input')).map((i) => i.value),
+        };
+        if (isMidi) {
+            configOut.controlParam = number('CC / param', 0);
+            configOut.nrpnAddress = number('NRPN address', 0);
+            if (!isKnob) {
+                configOut.ledOnColor = colorValue('LED on color', 0);
+                configOut.ledOffColor = colorValue('LED off color', 0);
+            } else {
+                configOut.hapticIndent1 = number('Indent 1 (255 = off)', 255);
+                configOut.hapticIndent2 = number('Indent 2 (255 = off)', 255);
+            }
+        } else {
+            configOut.mappedParam = number('Mapped param', 0);
+            configOut.macroParam = number('Macro param', 0) === 1;
+            configOut.paramHash = hexToBytes(value('Param hash (hex)') || '0000000000000000');
+            if (isKnob) {
+                configOut.hapticIndent1 = number('Indent 1 (255 = off)', 255);
+                configOut.hapticIndent2 = number('Indent 2 (255 = off)', 255);
+            }
+        }
+        await saveConfig(sel, configOut);
+    });
+
+    $('config-clear').addEventListener('click', async () => {
+        if (!confirm(`Clear ${sel.kind} ${sel.index} (${isMidi ? 'MIDI setup' : 'plugin'})?`)) return;
+        await saveConfig(sel, null);
+    });
+
+    $('config-close').addEventListener('click', () => {
+        state.selected = null;
+        renderConfig();
+        renderMidi();
+        renderPlugin();
+    });
+}
+
+function selectControl(scope, kind, index) {
+    state.selected = { scope, kind, index };
+    renderConfig();
+    renderMidi();
+    renderPlugin();
+}
+
+async function saveConfig(sel, configOut) {
+    if (configOut === null) {
+        // Clear
+        if (sel.scope === 'midi')
+            await call(sel.kind === 'knob' ? api.midiClearKnobConfig : api.midiClearButtonConfig, state.midi.setupIndex, sel.index);
+        else
+            await call(sel.kind === 'knob' ? api.pluginClearKnobConfig : api.pluginClearButtonConfig, state.plugin.hash, sel.index);
+    } else {
+        if (sel.scope === 'midi')
+            await call(sel.kind === 'knob' ? api.midiSetKnobConfig : api.midiSetButtonConfig, state.midi.setupIndex, sel.index, configOut);
+        else
+            await call(sel.kind === 'knob' ? api.pluginSetKnobConfig : api.pluginSetButtonConfig, state.plugin.hash, sel.index, configOut);
+    }
+    toast('Saved');
+    await reloadConfigs(sel.scope);
+}
+
+//
+// Loading from the device
+//
+
+async function loadVersion() {
+    state.version = await call(api.getVersion);
+    renderStatus();
+}
+
+async function loadMidi() {
+    const current = await call(api.midiGetCurrentSetup);
+    state.midi.setupIndex = current.setupIndex;
+    state.midi.setupName = current.setupName;
+    await Promise.all(Array.from({ length: CONTROL_COUNT }, (_, i) => Promise.all([
+        api.midiGetKnobConfig(state.midi.setupIndex, i).then((c) => { state.midi.knob[i] = c; }).catch(() => { state.midi.knob[i] = null; }),
+        api.midiGetButtonConfig(state.midi.setupIndex, i).then((c) => { state.midi.button[i] = c; }).catch(() => { state.midi.button[i] = null; }),
+    ])));
+    renderMidi();
+    renderConfig();
+}
+
+async function loadPluginInfo() {
+    const current = await call(api.pluginGetCurrentPlugin);
+    if (current && !current.unconfigured && current.pluginHash) {
+        state.plugin.hash = current.pluginHash;
+        state.plugin.name = current.pluginName;
+        state.plugin.type = current.pluginType;
+    } else {
+        state.plugin.hash = null;
+        state.plugin.name = '';
+    }
+    renderPlugin();
+}
+
+async function loadPluginConfigs() {
+    if (!state.plugin.hash) return;
+    await Promise.all(Array.from({ length: CONTROL_COUNT }, (_, i) => Promise.all([
+        api.pluginGetKnobConfig(state.plugin.hash, i).then((c) => { state.plugin.knob[i] = c; }).catch(() => { state.plugin.knob[i] = null; }),
+        api.pluginGetButtonConfig(state.plugin.hash, i).then((c) => { state.plugin.button[i] = c; }).catch(() => { state.plugin.button[i] = null; }),
+    ])));
+    renderPlugin();
+    renderConfig();
+}
+
+async function reloadConfigs(scope) {
+    if (scope === 'midi') await loadMidi();
+    else { await loadPluginInfo(); await loadPluginConfigs(); }
+}
+
+//
+// Connection events
+//
+
+async function onConnected() {
+    state.connected = true;
+    logLine('Device connected');
+    renderStatus();
+    await loadVersion();
+    try {
+        const mode = await call(api.getMode);
+        state.mode = mode.mode;
+    } catch { /* non-fatal */ }
+    renderTabs();
+    await loadMidi();
+    await loadPluginInfo();
+}
+
+function onDisconnected() {
+    state.connected = false;
+    state.version = null;
+    state.mode = null;
+    state.selected = null;
+    for (const list of [state.midi.knob, state.midi.button, state.plugin.knob, state.plugin.button])
+        list.fill(null);
+    state.plugin.hash = null;
+    state.plugin.name = '';
+    logLine('Device disconnected');
+    renderStatus();
+    renderMidi();
+    renderPlugin();
+    renderConfig();
+}
+
+//
+// Init
+//
+
+function init() {
+    if (!api) {
+        logLine('Backend bridge not available (running outside Electron). UI is display-only.', 'warn');
+        $('status-text').textContent = 'Backend unavailable';
+        return;
+    }
+
+    api.on('log', (line) => logLine(line));
+    api.on('connected', onConnected);
+    api.on('disconnected', onDisconnected);
+    api.on('mode', (info) => {
+        state.mode = info.mode;
+        if (info.mode) {
+            const tab = info.mode.toLowerCase();
+            if (tab !== state.tab) setTab(tab);
+        }
+        renderTabs();
+    });
+    api.on('midi-setup-changed', async (setupIndex) => {
+        state.midi.setupIndex = setupIndex;
+        await loadMidi();
+    });
+    api.on('midi-control-learned', (info) => {
+        logLine(`Learned MIDI ${info.controlType} ${info.controlIndex}`);
+        if (info.setupIndex === state.midi.setupIndex) loadMidi();
+    });
+    api.on('plugin-changed', async (pluginHash) => {
+        state.plugin.hash = pluginHash;
+        await loadPluginInfo();
+        await loadPluginConfigs();
+    });
+    api.on('plugin-control-learned', (info) => {
+        logLine(`Learned plugin ${info.controlType} ${info.controlIndex}`);
+        loadPluginConfigs();
+    });
+    api.on('firmware-update-required', () => toast('Firmware update required — awaiting confirmation', 'warn'));
+    api.on('firmware-updating', () => { state.updating = true; renderStatus(); toast('Firmware update in progress…', 'warn'); });
+    api.on('firmware-updated', () => { state.updating = false; renderStatus(); toast('Firmware updated'); });
+    api.on('firmware-update-failed', () => { state.updating = false; renderStatus(); toast('Firmware update failed', 'err'); });
+
+    // Mode tabs switch the device mode.
+    for (const name of ['MIDI', 'PLUGIN', 'MIX'])
+        $('tab-' + name.toLowerCase()).addEventListener('click', async () => {
+            setTab(name.toLowerCase());
+            if (state.connected)
+                await call(api.setMode, name, 0);
+        });
+
+    // MIDI panel actions
+    $('midi-setup-rename').addEventListener('click', async () => {
+        const result = await call(api.showTextInputDialog, 'Setup name', state.midi.setupName);
+        if (result && result.response) {
+            await call(api.midiSetSetupName, state.midi.setupIndex, result.response);
+            state.midi.setupName = result.response;
+            renderMidi();
+        }
+    });
+
+    // Plugin panel actions
+    $('plugin-first').addEventListener('click', async () => {
+        const result = await call(api.pluginGetFirstPlugin);
+        if (result && result.pluginHash) state.plugin.hash = result.pluginHash;
+        await loadPluginInfo();
+        await loadPluginConfigs();
+    });
+    $('plugin-next').addEventListener('click', async () => {
+        const result = await call(api.pluginGetNextPlugin);
+        if (result && result.pluginHash) state.plugin.hash = result.pluginHash;
+        await loadPluginInfo();
+        await loadPluginConfigs();
+    });
+    $('plugin-add').addEventListener('click', async () => {
+        const hashResult = await call(api.showTextInputDialog, 'Plugin hash (16 hex digits)', '');
+        if (!hashResult || !hashResult.response) return;
+        const nameResult = await call(api.showTextInputDialog, 'Plugin name', '');
+        if (!nameResult || !nameResult.response) return;
+        await call(api.pluginAddPlugin, hexToBytes(hashResult.response), nameResult.response);
+        await loadPluginInfo();
+        await loadPluginConfigs();
+    });
+    $('plugin-rename').addEventListener('click', async () => {
+        if (!state.plugin.hash) return;
+        const result = await call(api.showTextInputDialog, 'Plugin name', state.plugin.name);
+        if (result && result.response) {
+            await call(api.pluginSetPluginName, state.plugin.hash, result.response);
+            state.plugin.name = result.response;
+            renderPlugin();
+        }
+    });
+    $('plugin-clear').addEventListener('click', async () => {
+        if (!state.plugin.hash || !confirm('Clear the current plugin mapping?')) return;
+        await call(api.pluginClearPlugin, state.plugin.hash);
+        await loadPluginInfo();
+    });
+
+    setTab('midi');
+    api.onFrontendReady();
+}
+
+init();

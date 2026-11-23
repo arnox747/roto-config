@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Text input</title>
+    <style>
+        body { font: 14px system-ui, sans-serif; background: #23262e; color: #e8e8ea; margin: 0; padding: 20px; }
+        #message { margin-bottom: 14px; font-weight: 600; }
+        input { width: 100%; box-sizing: border-box; padding: 8px; background: #14161b; color: #e8e8ea; border: 1px solid #333740; border-radius: 6px; font: inherit; }
+        .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+        button { font: inherit; padding: 7px 16px; border-radius: 6px; border: 1px solid #333740; background: #14161b; color: #e8e8ea; cursor: pointer; }
+        button.primary { background: #4f8cff; border-color: #4f8cff; color: #fff; }
+    </style>
+</head>
+<body>
+    <div id="message">—</div>
+    <input id="value" maxlength="13">
+    <div class="buttons">
+        <button id="cancel">Cancel</button>
+        <button id="ok" class="primary">OK</button>
+    </div>
+    <script>
+        const config = window.backend.dialogGetConfig() || {};
+        document.getElementById('message').textContent = config.message || '';
+        const input = document.getElementById('value');
+        input.value = config.defaultValue || '';
+        input.focus();
+        input.select();
+        document.getElementById('ok').addEventListener('click', () => window.backend.dialogOk(input.value));
+        document.getElementById('cancel').addEventListener('click', () => window.backend.dialogCancel());
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') window.backend.dialogOk(input.value);
+            if (e.key === 'Escape') window.backend.dialogCancel();
+        });
+    </script>
+</body>
+</html>
