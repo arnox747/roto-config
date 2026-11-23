@@ -15,6 +15,11 @@ app.whenReady().then(async () => {
     win.webContents.on('console-message', (_e, level, msg) => process.stderr.write('[console] ' + msg + '\n'));
     await win.loadFile(path.join(__dirname, '..', '..', 'frontend', 'index.html'));
     await new Promise((r) => setTimeout(r, 2500)); // let connect + renders settle
+    await win.webContents.executeJavaScript(`
+        document.querySelector('#encoder_0 .knob').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        true;
+    `);
+    await new Promise((r) => setTimeout(r, 200));
     const img = await win.webContents.capturePage();
     fs.writeFileSync(path.join(__dirname, '..', '..', 'capture-out.png'), img.toPNG());
     // Dump the built SVG so we can see if nodes actually exist in the DOM.
