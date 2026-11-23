@@ -245,3 +245,73 @@ test('step names: one field per haptic step, capped at 16, hidden outside Steppe
     reselect();
     assert.equal(shim.byId['config-panel'].querySelectorAll('.steps input').length, 16, 'capped at 16 fields');
 });
+
+test('knob Type select gates the visible fields: KNOB / STEP / CENTER INDENT', async () => {
+    const shim = await connectedMidi();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    const panel = shim.byId['config-panel'];
+    let knob = shim.state.midi.knob[0];
+    const reselect = () => {
+        dev(shim).querySelector('#encoder_1 .knob').dispatch('click');
+        dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    };
+    // configuredMidiKnob ships as hapticMode 0 (KNOB)
+    assert.ok(panel.querySelector('[data-indent-on="Indent 1"]'), 'KNOB type shows indent checkbox');
+    assert.ok(!panel.querySelector('[data-field="Steps"]'), 'KNOB type has no steps field');
+    // Indent checkbox on + value saves the indent
+    panel.querySelector('[data-indent-on="Indent 1"]').setAttribute('checked', '');
+    panel.querySelector('[data-field="Indent 1"]').value = '40';
+    panel.querySelector('#config-save').dispatch('click');
+    await shim.tick();
+    let save = shim.calls.find((c) => c[0] === 'midiSetKnobConfig');
+    assert.equal(save[3].hapticIndent1, 40, 'checked indent saved');
+    // saveConfig reloaded configs from the backend — re-fetch the store object.
+    knob = shim.state.midi.knob[0];
+    // STEP type
+    knob.hapticMode = 1; knob.hapticSteps = 3;
+    reselect();
+    assert.equal(panel.querySelector('[data-field="Steps"]').value, '3', 'STEP type shows steps');
+    assert.equal(panel.querySelectorAll('.steps input').length, 3, 'step names per step');
+    assert.ok(!panel.querySelector('[data-indent-on="Indent 1"]'), 'STEP type hides indents');
+    // CENTER INDENT: min/max only
+    knob.hapticMode = 2;
+    reselect();
+    assert.ok(!panel.querySelector('[data-field="Steps"]'), 'CENTER INDENT hides steps');
+    assert.ok(!panel.querySelector('[data-indent-on="Indent 1"]'), 'CENTER INDENT hides indents');
+    assert.ok(panel.querySelector('[data-field="Min"]'), 'CENTER INDENT keeps min');
+    assert.ok(panel.querySelector('[data-field="Max"]'), 'CENTER INDENT keeps max');
+});
+
+test('plugin knob STEP: 24 steps allowed (table hidden), 16 shows the table, save round-trips', async () => {
+    const shim = await connectedPlugin();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    const panel = shim.byId['config-panel'];
+    const knob = shim.state.plugin.knob[0];
+    const reselect = () => {
+        dev(shim).querySelector('#encoder_1 .knob').dispatch('click');
+        dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    };
+    knob.hapticMode = 1; knob.hapticSteps = 24;
+    reselect();
+    assert.equal(panel.querySelector('[data-field="Steps"]').value, '24', 'plugin knob allows 24 steps');
+    assert.equal(panel.querySelectorAll('.steps input').length, 0, 'names table hidden above 16');
+    knob.hapticSteps = 16;
+    reselect();
+    assert.equal(panel.querySelectorAll('.steps input').length, 16, 'names table shown at 16');
+    knob.hapticSteps = 24;
+    reselect();
+    panel.querySelector('#config-save').dispatch('click');
+    await shim.tick();
+    const save = shim.calls.find((c) => c[0] === 'pluginSetKnobConfig');
+    assert.equal(save[3].hapticSteps, 24, '24 steps saved');
+    assert.equal(save[3].hapticMode, 1, 'STEP type saved');
+    assert.equal(save[3].stepNames.length, 16, 'names padded to protocol width');
+});
+
+test('unconfigured button (PUSH) shows no steps field', async () => {
+    const shim = await connectedMidi();
+    dev(shim).querySelector('#switch_0 .button').dispatch('click');
+    const panel = shim.byId['config-panel'];
+    assert.ok(!panel.querySelector('[data-field="Steps"]'), 'PUSH has no steps');
+    assert.ok(panel.querySelectorAll('.steps input').length === 0, 'PUSH has no step names');
+});

@@ -357,6 +357,32 @@ function stepsField(value, count) {
     return el('div', { class: 'field' }, el('label', {}, 'Step names'), grid);
 }
 
+// Checkbox + value: unchecked = 255 (off); checking defaults the value to 64,
+// matching the shipped app. Indents validate 0-127.
+function indentField(label, field, c) {
+    const value = c ? c[field] : 255;
+    const on = value !== 255;
+    const wrap = el('label', { class: 'field indent' });
+    wrap.appendChild(el('span', {}, label + ' '));
+    const check = el('input', { type: 'checkbox', 'data-indent-on': label });
+    if (on) check.setAttribute('checked', '');
+    const num = el('input', { type: 'number', 'data-field': label, min: '0', max: '127', value: String(on ? value : 64) });
+    if (!on) num.setAttribute('disabled', '');
+    wrap.appendChild(check);
+    wrap.appendChild(num);
+    return wrap;
+}
+
+function readIndent(form, label, field, c) {
+    const check = form.querySelector(`[data-indent-on="${label}"]`);
+    const input = form.querySelector(`[data-field="${label}"]`);
+    if (check && check.checked && input) {
+        const v = parseInt(input.value, 10);
+        if (!Number.isNaN(v)) return Math.min(127, Math.max(0, v));
+    }
+    return c ? c[field] : 255;
+}
+
 function renderConfig() {
     const panel = $('config-panel');
     const empty = $('config-empty');
@@ -411,18 +437,32 @@ function renderConfig() {
         if (isMidi) parts.push(noteField('Note (param)', c ? c.controlParam : 0));
     }
 
-    parts.push(selectField('Haptic mode', c ? c.hapticMode : 0, [[0, 'Continuous'], [1, 'Stepped']]));
-    if (isKnob) {
-        parts.push(el('div', { class: 'field row2' },
-            el('div', {}, numField('Indent 1 (255 = off)', c ? c.hapticIndent1 : 255, 0, 255)),
-            el('div', {}, numField('Indent 2 (255 = off)', c ? c.hapticIndent2 : 255, 0, 255))));
-    }
-    parts.push(numField('Haptic steps', c ? c.hapticSteps : 0, 0, STEP_COUNT));
-    // Step-name editing only exists in Stepped mode: one field per step,
-    // capped at the 16-step protocol limit.
-    if (Number(c ? c.hapticMode : 0) === 1) {
-        const count = Math.min(Number(c ? c.hapticSteps : 0), STEP_COUNT);
-        if (count > 0) parts.push(stepsField(c ? c.stepNames : null, count));
+    // The Type select decides which haptic fields are visible (matches the
+    // shipped app): knobs KNOB (0) / STEP (1) / CENTER INDENT (2), buttons
+    // PUSH (0) / TOGGLE (1).
+    const maxSteps = isKnob ? (isMidi ? 16 : 24) : STEP_COUNT;
+    const type = Number(c ? c.hapticMode : 0);
+    parts.push(selectField('Type', type, isKnob
+        ? [[0, 'KNOB'], [1, 'STEP'], [2, 'CENTER INDENT']]
+        : [[0, 'PUSH'], [1, 'TOGGLE']]));
+    if (type === 0) {
+        // KNOB: min/max above plus indent 1/2. PUSH: off/on values only.
+        // CENTER INDENT shows no extra fields: the firmware derives the
+        // center between MIN and MAX, so there is nothing to display.
+        if (isKnob) {
+            parts.push(el('div', { class: 'field row2' },
+                el('div', {}, indentField('Indent 1', 'hapticIndent1', c)),
+                el('div', {}, indentField('Indent 2', 'hapticIndent2', c))));
+        }
+    } else if (type === 1) {
+        // STEP / TOGGLE: step count. Plugin knobs allow up to 24 steps but the
+        // protocol carries names for at most 16, so the step-names table is
+        // hidden until the step count drops to 16 or less.
+        const steps = c && c.hapticSteps >= 2 && c.hapticSteps <= maxSteps
+            ? c.hapticSteps
+            : (isKnob ? maxSteps : 2);
+        parts.push(numField('Steps', steps, 2, maxSteps));
+        if (steps <= STEP_COUNT) parts.push(stepsField(c ? c.stepNames : null, steps));
     }
 
     parts.push(el('div', { class: 'field', style: 'display:flex;gap:12px;margin-top:16px' },
@@ -452,9 +492,9 @@ function renderConfig() {
             maxValue: number('Max', 0),
             controlName: value('Name') || '',
             colorScheme: colorValue('Color scheme', 1),
-            hapticMode: number('Haptic mode', 0),
-            hapticSteps: number('Haptic steps', 0),
-            stepNames: Array.from(form.querySelectorAll('.steps input')).map((i) => i.value),
+            hapticMode: number('Type', 0),
+            hapticSteps: 0,
+            stepNames: c && c.stepNames ? c.stepNames.slice() : Array(STEP_COUNT).fill(''),
         };
         if (isMidi) {
             configOut.controlChannel = number('Channel', 1);
@@ -463,9 +503,6 @@ function renderConfig() {
             if (!isKnob) {
                 configOut.ledOnColor = colorValue('LED on color', 0);
                 configOut.ledOffColor = colorValue('LED off color', 0);
-            } else {
-                configOut.hapticIndent1 = number('Indent 1 (255 = off)', 255);
-                configOut.hapticIndent2 = number('Indent 2 (255 = off)', 255);
             }
         } else {
             // Not in the plugin config protocol (see renderConfig) — carry
@@ -473,14 +510,27 @@ function renderConfig() {
             configOut.mappedParam = c ? c.mappedParam : 0;
             configOut.macroParam = c ? !!c.macroParam : false;
             configOut.paramHash = c ? c.paramHash : [0, 0, 0, 0, 0, 0, 0, 0];
-            if (isKnob) {
-                configOut.hapticIndent1 = number('Indent 1 (255 = off)', 255);
-                configOut.hapticIndent2 = number('Indent 2 (255 = off)', 255);
-            } else {
+            if (!isKnob) {
                 configOut.ledOnColor = colorValue('LED on color', 0);
                 configOut.ledOffColor = colorValue('LED off color', 0);
             }
         }
+        // Indents only exist in KNOB type; other types keep the device values.
+        if (isKnob) {
+            const showIndents = configOut.hapticMode === 0;
+            configOut.hapticIndent1 = showIndents ? readIndent(form, 'Indent 1', 'hapticIndent1', c) : (c ? c.hapticIndent1 : 255);
+            configOut.hapticIndent2 = showIndents ? readIndent(form, 'Indent 2', 'hapticIndent2', c) : (c ? c.hapticIndent2 : 255);
+        }
+        // Steps field only exists in STEP (knob) / TOGGLE (button) type.
+        if (configOut.hapticMode === 1) {
+            const maxSteps = isKnob ? (isMidi ? 16 : 24) : STEP_COUNT;
+            configOut.hapticSteps = number('Steps', isKnob ? maxSteps : 2);
+            const stepInputs = Array.from(form.querySelectorAll('.steps input'));
+            if (stepInputs.length)
+                configOut.stepNames = stepInputs.map((i) => i.value);
+        }
+        configOut.stepNames = configOut.stepNames
+            .concat(Array(STEP_COUNT).fill('')).slice(0, STEP_COUNT);
         await saveConfig(sel, configOut);
     });
 

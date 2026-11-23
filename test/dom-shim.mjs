@@ -46,8 +46,15 @@ class FakeEl {
     querySelectorAll(sel) { return findDeepAll(this, sel); }
     set textContent(v) { this._text = String(v); this.children = []; }
     get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
-    get value() { return this.attrs.value ?? ''; }
+    get value() {
+        if (this.tagName === 'select') {
+            const sel = this.children.find((o) => 'selected' in o.attrs);
+            return (sel || this.children[0] || {}).attrs?.value ?? '';
+        }
+        return this.attrs.value ?? '';
+    }
     set value(v) { this.attrs.value = String(v); }
+    get checked() { return 'checked' in this.attrs; }
     get firstChild() { return this.children[0] || null; }
     get childElementCount() { return this.children.length; }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); }
