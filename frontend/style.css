@@ -158,6 +158,7 @@ button.danger:hover:not(:disabled) { border-color: var(--err); color: var(--err)
 .steps input { width: 100%; padding: 4px 6px; background: var(--bg-inset); color: var(--text); border: 1px solid var(--border); border-radius: 4px; font-size: 12px; }
 
 .swatch { display: inline-block; width: 18px; height: 18px; border-radius: 4px; vertical-align: middle; border: 1px solid var(--border); margin-right: 8px; }
+.scheme-swatch { width: 56px; height: 34px; padding: 0; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
 
 #config-empty { color: var(--text-dim); font-style: italic; }
 

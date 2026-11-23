@@ -336,6 +336,25 @@ function colorField(label, value) {
     return wrap;
 }
 
+function nameColorRow(name, colorIdx) {
+    const idx = (typeof colorIdx === 'number' && colorIdx >= 0 && colorIdx < COLOR_SCHEMES.length) ? colorIdx : 0;
+    const swatch = el('button', {
+        class: 'scheme-swatch', 'data-color-field': 'Color scheme',
+        title: 'Color scheme', style: `background:${COLOR_SCHEMES[idx].bgColor}`,
+    });
+    swatch.dataset.value = String(idx);
+    swatch.addEventListener('click', async () => {
+        const result = await call(api.showColorPickerDialog, 'Choose color scheme', idx);
+        if (result && typeof result.response === 'number') {
+            swatch.style.background = getColorScheme(result.response).bgColor;
+            swatch.dataset.value = String(result.response);
+        }
+    });
+    return el('div', { class: 'field', style: 'display:flex;align-items:flex-end;gap:12px' },
+        el('div', { style: 'flex:1' }, textField('Name', name)),
+        swatch);
+}
+
 function noteField(label, value) {
     const wrap = el('div', { class: 'field' },
         el('label', {}, label),
@@ -410,7 +429,7 @@ function renderConfig() {
         parts.push(el('div', { class: 'muted mt' }, 'This control has no configuration yet. Values below are defaults — save to apply.'));
     }
 
-    parts.push(textField('Name', c ? c.controlName : ''));
+    parts.push(nameColorRow(c ? c.controlName : '', c ? c.colorScheme : 1));
     if (isMidi) {
         const channelOptions = Array.from({ length: 16 }, (_, i) => [i + 1, String(i + 1)]);
         parts.push(el('div', { class: 'field row2' },
@@ -426,8 +445,6 @@ function renderConfig() {
     parts.push(el('div', { class: 'field row2' },
         el('div', {}, numField('Min', c ? c.minValue : 0, 0, 65535)),
         el('div', {}, numField('Max', c ? c.maxValue : 0, 0, 65535))));
-
-    parts.push(colorField('Color scheme', c ? c.colorScheme : 1));
 
     if (!isKnob) {
         // Buttons (MIDI and plugin) have LED on/off colors.

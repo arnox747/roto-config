@@ -214,7 +214,7 @@ test('plugin knob config hides MIDI-only and protocol-only fields', async () => 
     const labels = panelLabels(shim);
     for (const hidden of ['Mode', 'Channel', 'Mapped param', 'Macro param', 'Param hash (hex)'])
         assert.ok(!labels.includes(hidden), `${hidden} is not shown for plugin knobs`);
-    assert.ok(labels.includes('Color scheme'), 'color scheme shown');
+    assert.ok(shim.byId['config-panel'].querySelector('[data-color-field="Color scheme"]'), 'color scheme swatch shown');
     assert.ok(!labels.includes('LED on color'), 'no LED on/off colors on knobs');
 });
 
@@ -336,4 +336,17 @@ test('changing Type re-renders fields immediately, without saving', async () => 
     steps.value = '24';
     steps.dispatch('change');
     assert.equal(panel.querySelectorAll('.steps input').length, 0, 'table hidden at 24 steps');
+});
+
+test('color scheme swatch sits by the name field and opens the picker', async () => {
+    const shim = await connectedPlugin();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    const panel = shim.byId['config-panel'];
+    const swatch = panel.querySelector('[data-color-field="Color scheme"]');
+    assert.ok(swatch, 'swatch present');
+    assert.equal(swatch.dataset.value, '56', 'starts at the loaded scheme');
+    assert.ok(!panelLabels(shim).includes('Color scheme'), 'no Color scheme label, hex, or Pick link');
+    swatch.dispatch('click');
+    await shim.tick();
+    assert.equal(swatch.dataset.value, '5', 'picker result applied to swatch');
 });
