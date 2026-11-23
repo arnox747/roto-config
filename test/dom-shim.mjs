@@ -95,8 +95,8 @@ function matchesSimple(node, sel) {
 }
 
 function makeBackend(calls, listeners) {
-    const ok = (v) => () => v;
-    const push = (name) => (...a) => calls.push([name, ...a]);
+    const ok = (v) => async () => v;
+    const push = (name) => async (...a) => calls.push([name, ...a]);
     const configuredMidiKnob = (si, ci) => ({
         type: 'MIDI', setupIndex: si, controlIndex: ci, controlMode: 0, controlChannel: 1,
         controlParam: 7, nrpnAddress: 0, minValue: 0, maxValue: 127, controlName: 'Knob A',
@@ -112,15 +112,15 @@ function makeBackend(calls, listeners) {
     const PLUGIN_HASH = [1, 2, 3, 4, 5, 6, 7, 8];
     return {
         on: (ev, cb) => { (listeners[ev] ||= []).push(cb); },
-        onFrontendReady: () => calls.push('onFrontendReady'),
+        onFrontendReady: async () => calls.push('onFrontendReady'),
         getVersion: ok({ major: 3, minor: 2, patch: 0, commit: 'dcf8018' }),
         getMode: ok({ mode: 'MIDI', firstVisibleControlIndex: 0 }),
         setMode: push('setMode'),
         midiGetCurrentSetup: ok({ setupIndex: 0, setupName: 'My Setup' }),
         midiGetSetup: ok({ setupIndex: 0, setupName: 'My Setup' }),
         midiSetSetupName: push('midiSetSetupName'),
-        midiGetKnobConfig: (si, ci) => { calls.push(['midiGetKnobConfig', si, ci]); return ci === 0 ? configuredMidiKnob(si, ci) : { type: 'MIDI', setupIndex: si, controlIndex: ci, unconfigured: true }; },
-        midiGetButtonConfig: (si, ci) => { calls.push(['midiGetButtonConfig', si, ci]); return { type: 'MIDI', setupIndex: si, controlIndex: ci, unconfigured: true }; },
+        midiGetKnobConfig: async (si, ci) => { calls.push(['midiGetKnobConfig', si, ci]); return ci === 0 ? configuredMidiKnob(si, ci) : { type: 'MIDI', setupIndex: si, controlIndex: ci, unconfigured: true }; },
+        midiGetButtonConfig: async (si, ci) => { calls.push(['midiGetButtonConfig', si, ci]); return { type: 'MIDI', setupIndex: si, controlIndex: ci, unconfigured: true }; },
         midiSetKnobConfig: push('midiSetKnobConfig'),
         midiSetButtonConfig: push('midiSetButtonConfig'),
         midiClearKnobConfig: push('midiClearKnobConfig'),
@@ -128,8 +128,8 @@ function makeBackend(calls, listeners) {
         pluginGetCurrentPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
         pluginGetFirstPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
         pluginGetNextPlugin: ok({ pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Other', pluginType: 0 }),
-        pluginGetKnobConfig: (h, ci) => { calls.push(['pluginGetKnobConfig', h, ci]); return pluginKnob(h, ci); },
-        pluginGetButtonConfig: (h, ci) => { calls.push(['pluginGetButtonConfig', h, ci]); return { type: 'PLUGIN', pluginHash: h, controlIndex: ci, unconfigured: true }; },
+        pluginGetKnobConfig: async (h, ci) => { calls.push(['pluginGetKnobConfig', h, ci]); return pluginKnob(h, ci); },
+        pluginGetButtonConfig: async (h, ci) => { calls.push(['pluginGetButtonConfig', h, ci]); return { type: 'PLUGIN', pluginHash: h, controlIndex: ci, unconfigured: true }; },
         pluginSetKnobConfig: push('pluginSetKnobConfig'),
         pluginSetButtonConfig: push('pluginSetButtonConfig'),
         pluginClearKnobConfig: push('pluginClearKnobConfig'),
@@ -164,8 +164,10 @@ export function createShim() {
     let state = null;
     const runFrontend = () => {
         const dir = dirname(fileURLToPath(import.meta.url));
-        const src = readFileSync(join(dir, '..', 'frontend', 'app.js'), 'utf8');
-        const fn = new Function('window', 'document', 'confirm', 'setTimeout', src + '\n;return { state };');
+        const read = (f) => readFileSync(join(dir, '..', 'frontend', f), 'utf8');
+        // Mirrors index.html: color-schemes.js and app.js share global scope.
+        const src = read('color-schemes.js') + '\n' + read('app.js') + '\n;return { state };';
+        const fn = new Function('window', 'document', 'confirm', 'setTimeout', src);
         ({ state } = fn(window, document, () => true, (f) => f()));
     };
     const tick = () => new Promise((r) => setTimeout(r, 10));

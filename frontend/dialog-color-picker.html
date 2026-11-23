@@ -6,8 +6,8 @@
     <style>
         body { font: 14px system-ui, sans-serif; background: #23262e; color: #e8e8ea; margin: 0; padding: 20px; }
         #message { margin-bottom: 14px; font-weight: 600; }
-        #grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
-        .swatch { height: 40px; border-radius: 6px; border: 2px solid #333740; cursor: pointer; }
+        #grid { display: grid; grid-template-columns: repeat(14, 1fr); gap: 5px; }
+        .swatch { height: 28px; border-radius: 4px; border: 2px solid #333740; cursor: pointer; }
         .swatch.selected { border-color: #ffffff; box-shadow: 0 0 0 2px #4f8cff; }
         .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
         button { font: inherit; padding: 7px 16px; border-radius: 6px; border: 1px solid #333740; background: #14161b; color: #e8e8ea; cursor: pointer; }
@@ -21,32 +21,20 @@
         <button id="cancel">Cancel</button>
         <button id="ok" class="primary">OK</button>
     </div>
+    <script src="color-schemes.js"></script>
     <script>
-        // Same 24-color palette as the main UI (index = device value).
-        const COLORS = [
-            { name: 'Off', hex: '#000000' },
-            { name: 'White', hex: '#ffffff' },
-        ];
-        [
-            ['#ff2a2a', '#8a1414'], ['#ff8c1a', '#8a4a0d'], ['#ffb300', '#8a6600'],
-            ['#ffd500', '#8a7a00'], ['#9dff00', '#4d8a00'], ['#2aff5e', '#0d8a22'],
-            ['#00ffb0', '#008a55'], ['#00e5ff', '#007a8a'], ['#2ab8ff', '#0d5f8a'],
-            ['#2a6aff', '#122c8a'], ['#a02aff', '#4d0d8a'], ['#ff2ad4', '#8a1273'],
-        ].forEach(([bright, dark]) => {
-            COLORS.push({ name: 'bright', hex: bright });
-            COLORS.push({ name: 'dim', hex: dark });
-        });
-
+        // Swatches are the device's own 83-entry palette; index = device value.
         const config = window.backend.dialogGetConfig() || {};
         document.getElementById('message').textContent = config.message || '';
-        let selected = Math.max(0, Math.min(COLORS.length - 1, config.defaultColor ?? 0));
+        let selected = (typeof config.defaultColor === 'number' && config.defaultColor >= 0 && config.defaultColor < COLOR_SCHEMES.length)
+            ? config.defaultColor : 0;
 
         const grid = document.getElementById('grid');
-        COLORS.forEach((c, i) => {
+        COLOR_SCHEMES.forEach((c, i) => {
             const swatch = document.createElement('div');
             swatch.className = 'swatch' + (i === selected ? ' selected' : '');
-            swatch.style.background = c.hex;
-            swatch.title = `Color ${i}`;
+            swatch.style.background = c.bgColor;
+            swatch.title = `Color ${i} (${c.bgColor})`;
             swatch.addEventListener('click', () => {
                 selected = i;
                 grid.querySelectorAll('.swatch').forEach((s, j) => s.classList.toggle('selected', j === i));

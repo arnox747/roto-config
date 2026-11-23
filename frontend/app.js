@@ -11,31 +11,8 @@ const NAME_LENGTH = 13;
 const STEP_COUNT = 16;
 
 //
-// 24-LED-color palette (index = value stored on the device)
+// Note names
 //
-
-const LED_COLORS = [
-    { name: 'Off', hex: '#000000' },
-    { name: 'White', hex: '#ffffff' },
-];
-[
-    ['#ff2a2a', '#8a1414'], // red
-    ['#ff8c1a', '#8a4a0d'], // orange
-    ['#ffb300', '#8a6600'], // amber
-    ['#ffd500', '#8a7a00'], // yellow
-    ['#9dff00', '#4d8a00'], // chartreuse
-    ['#2aff5e', '#0d8a22'], // green
-    ['#00ffb0', '#008a55'], // spring
-    ['#00e5ff', '#007a8a'], // cyan
-    ['#2ab8ff', '#0d5f8a'], // azure
-    ['#2a6aff', '#122c8a'], // blue
-    ['#a02aff', '#4d0d8a'], // purple
-    ['#ff2ad4', '#8a1273'], // magenta
-].forEach(([bright, dark], i) => {
-    LED_COLORS.push({ name: `Color ${i + 2}`, hex: bright });
-    LED_COLORS.push({ name: `Color ${i + 2} (dim)`, hex: dark });
-});
-
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 function noteName(n) {
     return NOTE_NAMES[n % 12] + (Math.floor(n / 12) - 1);
@@ -165,6 +142,7 @@ function buildDevice() {
     const main = elSvg('g', { id: 'display_main', class: 'display', transform: 'translate(168, 112)' });
     for (const n of screenElements()) main.appendChild(n);
     svg.appendChild(main);
+    deviceRefs.main = main;
 
     const panel = elSvg('g', { id: 'control_panel', transform: 'translate(82, 212)' });
     for (const [id, x, y] of PANEL_BUTTONS) {
@@ -182,6 +160,7 @@ function buildDevice() {
         enc.appendChild(knob);
         enc.appendChild(highlightElements(-80, -80));
         encoders.appendChild(enc);
+        deviceRefs.encoders[i] = enc;
     }
     svg.appendChild(encoders);
 
@@ -190,6 +169,7 @@ function buildDevice() {
         const disp = elSvg('g', { id: `display_${i}`, class: 'display', transform: `translate(${DISPLAY_X[i]}, 0)` });
         for (const n of screenElements()) disp.appendChild(n);
         displays.appendChild(disp);
+        deviceRefs.displays[i] = disp;
     }
     svg.appendChild(displays);
 
@@ -204,10 +184,53 @@ function buildDevice() {
         sw.appendChild(btn);
         sw.appendChild(highlightElements(-28.5, -30.5));
         switches.appendChild(sw);
+        deviceRefs.switches[i] = sw;
     }
     svg.appendChild(switches);
 
     $('device').appendChild(svg);
+}
+
+// buildDevice() stashes node references here so rendering avoids lookups.
+const deviceRefs = { main: null, encoders: [], displays: [], switches: [] };
+
+function paintScreen(screen, upper, lower) {
+    screen.querySelector('.upper-bg').setAttribute('fill', upper.scheme.bgColor);
+    const ut = screen.querySelector('.upper-text');
+    ut.setAttribute('fill', upper.scheme.fgColor);
+    ut.textContent = upper.text;
+    screen.querySelector('.lower-bg').setAttribute('fill', lower.scheme.bgColor);
+    const lt = screen.querySelector('.lower-text');
+    lt.setAttribute('fill', lower.scheme.fgColor);
+    lt.textContent = lower.text;
+}
+
+const BLANK_PART = () => ({ text: '', scheme: SCHEME.black });
+
+// Page 0 of the active mode: 8 screens (upper = knob, lower = button),
+// 8 switch labels, main display. MIX / disconnected render blank.
+function renderDevice() {
+    const mode = state.mode;
+    const showing = state.connected && mode && mode !== 'MIX';
+    const store = mode === 'PLUGIN' ? state.plugin : state.midi;
+    for (let i = 0; i < 8; i++) {
+        let upper = BLANK_PART();
+        let lower = BLANK_PART();
+        let label = '';
+        if (showing) {
+            const k = store.knob[i];
+            const b = store.button[i];
+            if (k && !k.unconfigured && k.controlName) upper = { text: k.controlName, scheme: getColorScheme(k.colorScheme) };
+            if (b && !b.unconfigured && b.controlName) lower = { text: b.controlName, scheme: getColorScheme(b.colorScheme) };
+            label = String(i + 1);
+        }
+        paintScreen(deviceRefs.displays[i], upper, lower);
+        deviceRefs.switches[i].querySelector('text').textContent = label;
+    }
+    let mainText = '';
+    if (state.connected && mode === 'MIDI') mainText = state.midi.setupName;
+    else if (state.connected && mode === 'PLUGIN') mainText = state.plugin.name;
+    paintScreen(deviceRefs.main, { text: mainText, scheme: SCHEME.black }, BLANK_PART());
 }
 
 //
@@ -289,19 +312,21 @@ function selectField(label, value, options) {
 }
 
 function colorField(label, value) {
-    const idx = Math.max(0, Math.min(LED_COLORS.length - 1, value ?? 0));
-    const swatch = el('span', { class: 'swatch', style: `background:${LED_COLORS[idx].hex}` });
+    const idx = (typeof value === 'number' && value >= 0 && value < COLOR_SCHEMES.length) ? value : 0;
+    const swatch = el('span', { class: 'swatch', style: `background:${COLOR_SCHEMES[idx].bgColor}` });
+    const name = el('span', { class: 'color-name', style: 'flex:1' }, COLOR_SCHEMES[idx].bgColor);
     const wrap = el('div', { class: 'field' },
         el('label', {}, label),
         el('div', { style: 'display:flex;align-items:center' },
             swatch,
-            el('span', { style: 'flex:1' }, `${LED_COLORS[idx].name}`),
+            name,
             el('button', { 'data-color-field': label }, 'Pick…')));
     wrap.querySelector(`[data-color-field="${label}"]`).addEventListener('click', async () => {
         const result = await call(api.showColorPickerDialog, `Choose ${label.toLowerCase()}`, idx);
         if (result && typeof result.response === 'number') {
-            wrap.querySelector('.swatch').style.background = LED_COLORS[result.response].hex;
-            wrap.querySelector('span').textContent = LED_COLORS[result.response].name;
+            const scheme = getColorScheme(result.response);
+            swatch.style.background = scheme.bgColor;
+            name.textContent = scheme.bgColor;
             wrap.querySelector(`[data-color-field="${label}"]`).dataset.value = String(result.response);
         }
     });
@@ -466,6 +491,7 @@ function renderConfig() {
         renderConfig();
         renderMidi();
         renderPlugin();
+        renderDevice();
     });
 }
 
@@ -474,6 +500,7 @@ function selectControl(scope, kind, index) {
     renderConfig();
     renderMidi();
     renderPlugin();
+    renderDevice();
 }
 
 async function saveConfig(sel, configOut) {
@@ -511,6 +538,7 @@ async function loadMidi() {
         api.midiGetButtonConfig(state.midi.setupIndex, i).then((c) => { state.midi.button[i] = c; }).catch(() => { state.midi.button[i] = null; }),
     ])));
     renderMidi();
+    renderDevice();
     renderConfig();
 }
 
@@ -525,6 +553,7 @@ async function loadPluginInfo() {
         state.plugin.name = '';
     }
     renderPlugin();
+    renderDevice();
 }
 
 async function loadPluginConfigs() {
@@ -534,6 +563,7 @@ async function loadPluginConfigs() {
         api.pluginGetButtonConfig(state.plugin.hash, i).then((c) => { state.plugin.button[i] = c; }).catch(() => { state.plugin.button[i] = null; }),
     ])));
     renderPlugin();
+    renderDevice();
     renderConfig();
 }
 
@@ -583,6 +613,7 @@ function onDisconnected() {
     renderStatus();
     renderMidi();
     renderPlugin();
+    renderDevice();
     renderConfig();
 }
 
@@ -616,6 +647,7 @@ function init() {
             await loadPluginInfo().catch(() => {});
             await loadPluginConfigs().catch(() => {});
         }
+        renderDevice();
     });
     api.on('midi-setup-changed', async (setupIndex) => {
         state.midi.setupIndex = setupIndex;
@@ -655,6 +687,7 @@ function init() {
             await call(api.midiSetSetupName, state.midi.setupIndex, result.response);
             state.midi.setupName = result.response;
             renderMidi();
+            renderDevice();
         }
     });
 
@@ -687,6 +720,7 @@ function init() {
             await call(api.pluginSetPluginName, state.plugin.hash, result.response);
             state.plugin.name = result.response;
             renderPlugin();
+            renderDevice();
         }
     });
     $('plugin-clear').addEventListener('click', async () => {
