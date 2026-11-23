@@ -287,8 +287,7 @@ function renderMidi() {
 //
 
 function renderPlugin() {
-    $('plugin-name').textContent =
-        state.plugin.name && state.plugin.hash ? `${state.plugin.name}  [${hex(state.plugin.hash)}]` : 'no plugin loaded';
+    $('plugin-name').textContent = state.plugin.name || 'no plugin loaded';
 }
 
 //
@@ -351,14 +350,10 @@ function noteField(label, value) {
     return wrap;
 }
 
-function stepsField(value) {
-    const inputs = [];
+function stepsField(value, count) {
     const grid = el('div', { class: 'steps' });
-    for (let i = 0; i < STEP_COUNT; i++) {
-        const input = el('input', { type: 'text', maxlength: String(NAME_LENGTH), value: (value && value[i]) || '', placeholder: `step ${i + 1}` });
-        inputs.push(input);
-        grid.appendChild(input);
-    }
+    for (let i = 0; i < count; i++)
+        grid.appendChild(el('input', { type: 'text', maxlength: String(NAME_LENGTH), value: (value && value[i]) || '', placeholder: `step ${i + 1}` }));
     return el('div', { class: 'field' }, el('label', {}, 'Step names'), grid);
 }
 
@@ -390,35 +385,30 @@ function renderConfig() {
     }
 
     parts.push(textField('Name', c ? c.controlName : ''));
-    const channelOptions = Array.from({ length: 16 }, (_, i) => [i + 1, String(i + 1)]);
-    parts.push(el('div', { class: 'field row2' },
-        el('div', {}, selectField('Mode', c ? c.controlMode : 0, [[0, '0'], [1, '1'], [2, '2'], [3, '3']])),
-        el('div', {}, selectField('Channel', c ? c.controlChannel : 1, channelOptions))));
-
     if (isMidi) {
+        const channelOptions = Array.from({ length: 16 }, (_, i) => [i + 1, String(i + 1)]);
+        parts.push(el('div', { class: 'field row2' },
+            el('div', {}, selectField('Mode', c ? c.controlMode : 0, [[0, '0'], [1, '1'], [2, '2'], [3, '3']])),
+            el('div', {}, selectField('Channel', c ? c.controlChannel : 1, channelOptions))));
         parts.push(el('div', { class: 'field row2' },
             el('div', {}, numField('CC / param', c ? c.controlParam : 0, 0, 127)),
             el('div', {}, numField('NRPN address', c ? c.nrpnAddress : 0, 0, 16383))));
-        parts.push(el('div', { class: 'field row2' },
-            el('div', {}, numField('Min', c ? c.minValue : 0, 0, 65535)),
-            el('div', {}, numField('Max', c ? c.maxValue : 0, 0, 65535))));
     } else {
-        parts.push(el('div', { class: 'field row2' },
-            el('div', {}, numField('Mapped param', c ? c.mappedParam : 0, 0, 65535)),
-            el('div', {}, selectField('Macro param', c ? (c.macroParam ? 1 : 0) : 0, [[0, 'No'], [1, 'Yes']]))));
-        parts.push(textField('Param hash (hex)', c ? hex(c.paramHash) : ''));
-        parts.push(el('div', { class: 'field row2' },
-            el('div', {}, numField('Min', c ? c.minValue : 0, 0, 65535)),
-            el('div', {}, numField('Max', c ? c.maxValue : 0, 0, 65535))));
+        // Plugin: Channel, Mode, mapped param, macro param and param hash are
+        // not in the plugin config protocol — no UI, carried through on save.
     }
+    parts.push(el('div', { class: 'field row2' },
+        el('div', {}, numField('Min', c ? c.minValue : 0, 0, 65535)),
+        el('div', {}, numField('Max', c ? c.maxValue : 0, 0, 65535))));
 
     parts.push(colorField('Color scheme', c ? c.colorScheme : 1));
 
-    if (isMidi && !isKnob) {
+    if (!isKnob) {
+        // Buttons (MIDI and plugin) have LED on/off colors.
         parts.push(el('div', { class: 'field row2' },
             el('div', {}, colorField('LED on color', c ? c.ledOnColor : 0)),
             el('div', {}, colorField('LED off color', c ? c.ledOffColor : 0))));
-        parts.push(noteField('Note (param)', c ? c.controlParam : 0));
+        if (isMidi) parts.push(noteField('Note (param)', c ? c.controlParam : 0));
     }
 
     parts.push(selectField('Haptic mode', c ? c.hapticMode : 0, [[0, 'Continuous'], [1, 'Stepped']]));
@@ -427,8 +417,13 @@ function renderConfig() {
             el('div', {}, numField('Indent 1 (255 = off)', c ? c.hapticIndent1 : 255, 0, 255)),
             el('div', {}, numField('Indent 2 (255 = off)', c ? c.hapticIndent2 : 255, 0, 255))));
     }
-    parts.push(numField('Haptic steps', c ? c.hapticSteps : 0, 0, 255));
-    parts.push(stepsField(c ? c.stepNames : null));
+    parts.push(numField('Haptic steps', c ? c.hapticSteps : 0, 0, STEP_COUNT));
+    // Step-name editing only exists in Stepped mode: one field per step,
+    // capped at the 16-step protocol limit.
+    if (Number(c ? c.hapticMode : 0) === 1) {
+        const count = Math.min(Number(c ? c.hapticSteps : 0), STEP_COUNT);
+        if (count > 0) parts.push(stepsField(c ? c.stepNames : null, count));
+    }
 
     parts.push(el('div', { class: 'field', style: 'display:flex;gap:12px;margin-top:16px' },
         el('button', { class: 'primary', id: 'config-save' }, 'Save'),
@@ -453,7 +448,6 @@ function renderConfig() {
         };
         const configOut = {
             controlMode: number('Mode', 0),
-            controlChannel: number('Channel', 1),
             minValue: number('Min', 0),
             maxValue: number('Max', 0),
             controlName: value('Name') || '',
@@ -463,6 +457,7 @@ function renderConfig() {
             stepNames: Array.from(form.querySelectorAll('.steps input')).map((i) => i.value),
         };
         if (isMidi) {
+            configOut.controlChannel = number('Channel', 1);
             configOut.controlParam = number('CC / param', 0);
             configOut.nrpnAddress = number('NRPN address', 0);
             if (!isKnob) {
@@ -473,12 +468,17 @@ function renderConfig() {
                 configOut.hapticIndent2 = number('Indent 2 (255 = off)', 255);
             }
         } else {
-            configOut.mappedParam = number('Mapped param', 0);
-            configOut.macroParam = number('Macro param', 0) === 1;
-            configOut.paramHash = hexToBytes(value('Param hash (hex)') || '0000000000000000');
+            // Not in the plugin config protocol (see renderConfig) — carry
+            // through the device's current values.
+            configOut.mappedParam = c ? c.mappedParam : 0;
+            configOut.macroParam = c ? !!c.macroParam : false;
+            configOut.paramHash = c ? c.paramHash : [0, 0, 0, 0, 0, 0, 0, 0];
             if (isKnob) {
                 configOut.hapticIndent1 = number('Indent 1 (255 = off)', 255);
                 configOut.hapticIndent2 = number('Indent 2 (255 = off)', 255);
+            } else {
+                configOut.ledOnColor = colorValue('LED on color', 0);
+                configOut.ledOffColor = colorValue('LED off color', 0);
             }
         }
         await saveConfig(sel, configOut);
@@ -537,6 +537,7 @@ async function saveConfig(sel, configOut) {
     }
     toast('Saved');
     await reloadConfigs(sel.scope);
+    renderConfig(); // reflect reloaded values (step-name table show/hide)
 }
 
 //
@@ -709,44 +710,6 @@ function init() {
             renderMidi();
             renderDevice();
         }
-    });
-
-    // Plugin panel actions
-    $('plugin-first').addEventListener('click', async () => {
-        const result = await call(api.pluginGetFirstPlugin);
-        if (result && result.pluginHash) state.plugin.hash = result.pluginHash;
-        await loadPluginInfo();
-        await loadPluginConfigs();
-    });
-    $('plugin-next').addEventListener('click', async () => {
-        const result = await call(api.pluginGetNextPlugin);
-        if (result && result.pluginHash) state.plugin.hash = result.pluginHash;
-        await loadPluginInfo();
-        await loadPluginConfigs();
-    });
-    $('plugin-add').addEventListener('click', async () => {
-        const hashResult = await call(api.showTextInputDialog, 'Plugin hash (16 hex digits)', '');
-        if (!hashResult || !hashResult.response) return;
-        const nameResult = await call(api.showTextInputDialog, 'Plugin name', '');
-        if (!nameResult || !nameResult.response) return;
-        await call(api.pluginAddPlugin, hexToBytes(hashResult.response), nameResult.response);
-        await loadPluginInfo();
-        await loadPluginConfigs();
-    });
-    $('plugin-rename').addEventListener('click', async () => {
-        if (!state.plugin.hash) return;
-        const result = await call(api.showTextInputDialog, 'Plugin name', state.plugin.name);
-        if (result && result.response) {
-            await call(api.pluginSetPluginName, state.plugin.hash, result.response);
-            state.plugin.name = result.response;
-            renderPlugin();
-            renderDevice();
-        }
-    });
-    $('plugin-clear').addEventListener('click', async () => {
-        if (!state.plugin.hash || !confirm('Clear the current plugin mapping?')) return;
-        await call(api.pluginClearPlugin, state.plugin.hash);
-        await loadPluginInfo();
     });
 
     // Maintenance

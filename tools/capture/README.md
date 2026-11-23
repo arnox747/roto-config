@@ -13,4 +13,5 @@ After load it also clicks encoder 0 so the capture shows the selection
 highlight and the filled control-settings panel.
 
 The fake backend's mode is set in `preload.cjs` (`getMode: ok({ mode: ... })`)
-— change it to capture MIX / PLUGIN states. `capture-out.png` is gitignored.
+— change it to capture MIX / PLUGIN states. The fake also fires a `mode`
+event with that mode after connect, so the tab and device view match. `capture-out.png` is gitignored.

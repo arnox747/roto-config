@@ -16,7 +16,7 @@ const backend = {
     on: (ev, cb) => { (listeners[ev] ||= []).push(cb); },
     onFrontendReady: push('onFrontendReady'),
     getVersion: ok({ major: 3, minor: 2, patch: 0, commit: 'dcf8018' }),
-    getMode: ok({ mode: 'MIDI', firstVisibleControlIndex: 0 }),
+    getMode: ok({ mode: "MIDI", firstVisibleControlIndex: 0 }),
     setMode: push('setMode'),
     midiGetCurrentSetup: ok({ setupIndex: 0, setupName: 'SETUP 01' }),
     midiGetSetup: ok({ setupIndex: 0, setupName: 'SETUP 01' }),
@@ -54,6 +54,7 @@ require('electron').contextBridge.exposeInMainWorld('backend', backend);
 // Simulate a connect shortly after the page scripts have wired listeners.
 setTimeout(async () => {
     for (const cb of listeners['connected'] || []) await cb();
+    for (const cb of listeners['mode'] || []) await cb({ mode: "MIDI" });
 }, 400);
 
 // Console mirror so we can see renderer errors from the main process.

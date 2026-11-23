@@ -198,3 +198,50 @@ test('saving an unconfigured knob sends midiSetKnobConfig with page-0 global ind
     assert.equal(save[2], 1, 'control index');
     assert.equal(typeof save[3], 'object', 'config object');
 });
+
+const panelLabels = (shim) => shim.byId['config-panel'].querySelectorAll('label').map((l) => l.textContent);
+
+async function connectedPlugin() {
+    const shim = await connectedMidi();
+    await shim.fire.mode({ mode: 'PLUGIN' });
+    await shim.tick();
+    return shim;
+}
+
+test('plugin knob config hides MIDI-only and protocol-only fields', async () => {
+    const shim = await connectedPlugin();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    const labels = panelLabels(shim);
+    for (const hidden of ['Mode', 'Channel', 'Mapped param', 'Macro param', 'Param hash (hex)'])
+        assert.ok(!labels.includes(hidden), `${hidden} is not shown for plugin knobs`);
+    assert.ok(labels.includes('Color scheme'), 'color scheme shown');
+    assert.ok(!labels.includes('LED on color'), 'no LED on/off colors on knobs');
+});
+
+test('plugin button config shows LED on/off colors', async () => {
+    const shim = await connectedPlugin();
+    dev(shim).querySelector('#switch_0 .button').dispatch('click');
+    const labels = panelLabels(shim);
+    assert.ok(labels.includes('LED on color'), 'LED on color shown');
+    assert.ok(labels.includes('LED off color'), 'LED off color shown');
+    assert.ok(!labels.includes('Note (param)'), 'note field is MIDI-only');
+});
+
+test('step names: one field per haptic step, capped at 16, hidden outside Stepped mode', async () => {
+    const shim = await connectedMidi();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    assert.equal(shim.byId['config-panel'].querySelectorAll('.steps input').length, 0, 'no step names in Continuous mode');
+
+    // Mutate the loaded config, reselect to re-render.
+    const reselect = () => {
+        dev(shim).querySelector('#encoder_1 .knob').dispatch('click');
+        dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    };
+    const knob = shim.state.midi.knob[0];
+    knob.hapticMode = 1; knob.hapticSteps = 5;
+    reselect();
+    assert.equal(shim.byId['config-panel'].querySelectorAll('.steps input').length, 5, '5 fields for 5 steps');
+    knob.hapticSteps = 20;
+    reselect();
+    assert.equal(shim.byId['config-panel'].querySelectorAll('.steps input').length, 16, 'capped at 16 fields');
+});
