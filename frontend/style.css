@@ -157,7 +157,13 @@ button.danger:hover:not(:disabled) { border-color: var(--err); color: var(--err)
 .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .steps input { width: 100%; padding: 4px 6px; background: var(--bg-inset); color: var(--text); border: 1px solid var(--border); border-radius: 4px; font-size: 12px; }
 
-.scheme-swatch { width: 56px; min-height: 34px; padding: 0; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.scheme-swatch { width: 42px; min-height: 25px; padding: 0; border: 1px solid var(--border); border-radius: 5px; cursor: pointer; }
+#groups { gap: 6px; margin: 0 0 8px; flex-wrap: wrap; justify-content: center; }
+#groups .group {
+    padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer;
+    background: var(--bg-inset); color: var(--text-dim); border: 1px solid var(--border); border-radius: 6px;
+}
+#groups .group.active { background: #4f8cff; border-color: #4f8cff; color: #fff; }
 
 #config-empty { color: var(--text-dim); font-style: italic; }
 

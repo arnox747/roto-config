@@ -63,17 +63,11 @@ class FakeEl {
     select() {}
 }
 
-function findDeep(root, sel) {
-    for (const c of root.children) {
-        if (matches(c, sel)) return c;
-        const r = findDeep(c, sel);
-        if (r) return r;
-    }
-    return null;
-}
+function findDeep(root, sel) { return findDeepAll(root, sel)[0] ?? null; }
 function findDeepAll(root, sel) {
+    const sels = sel.split(',').map((s) => s.trim());
     const out = [];
-    const walk = (n) => { for (const c of (n.children || [])) { if (matches(c, sel)) out.push(c); walk(c); } };
+    const walk = (n) => { for (const c of (n.children || [])) { for (const s of sels) if (matches(c, s)) { out.push(c); break; } walk(c); } };
     walk(root);
     return out;
 }

@@ -218,6 +218,38 @@ test('plugin knob config hides MIDI-only and protocol-only fields', async () => 
     assert.ok(!shim.byId['config-panel'].querySelector('[data-color-field="LED on color"]'), 'no LED on/off colors on knobs');
 });
 
+test('editing a field commits the config to the device without clicking Save', async () => {
+    const shim = await connectedPlugin();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    const name = shim.byId['config-panel'].querySelector('[data-field="Name"]');
+    name.value = 'Filter';
+    name.dispatch('change');
+    await shim.tick();
+    const save = shim.calls.find((c) => c[0] === 'pluginSetKnobConfig');
+    assert.ok(save, 'name edit commits to the device');
+    assert.equal(save[3].controlName, 'Filter');
+});
+
+test('group buttons switch between 8 groups of 8 controls', async () => {
+    const shim = await connectedPlugin();
+    const groups = shim.byId['groups'].querySelectorAll('.group');
+    assert.equal(groups.length, 8, 'plugin mode: 8 groups (64 controls)');
+    assert.ok(groups[0].classList.contains('active'), 'first group active initially');
+    assert.equal(dev(shim).querySelector('#switch_0 text').textContent, '1');
+    groups[1].dispatch('click');
+    await shim.tick();
+    const groups2 = shim.byId['groups'].querySelectorAll('.group');
+    assert.ok(groups2[1].classList.contains('active'), 'second group active after click');
+    assert.equal(dev(shim).querySelector('#switch_0 text').textContent, '9', 'switches relabeled 9-16');
+    dev(shim).querySelector('#encoder_1 .knob').dispatch('click');
+    assert.deepEqual(shim.state.selected, { scope: 'plugin', kind: 'knob', index: 9 }, 'selection uses group offset');
+});
+
+test('MIDI mode shows 4 groups (32 MIDI controls)', async () => {
+    const shim = await connectedMidi();
+    assert.equal(shim.byId['groups'].querySelectorAll('.group').length, 4);
+});
+
 test('plugin button config shows LED on/off colors', async () => {
     const shim = await connectedPlugin();
     dev(shim).querySelector('#switch_0 .button').dispatch('click');
@@ -317,7 +349,7 @@ test('unconfigured button (PUSH) shows no steps field', async () => {
     assert.ok(panel.querySelectorAll('.steps input').length === 0, 'PUSH has no step names');
 });
 
-test('changing Type re-renders fields immediately, without saving', async () => {
+test('changing Type re-renders fields and commits to the device', async () => {
     const shim = await connectedPlugin();
     dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
     const panel = shim.byId['config-panel'];
@@ -328,7 +360,9 @@ test('changing Type re-renders fields immediately, without saving', async () => 
     assert.ok(panel.querySelector('[data-field="Steps"]'), 'STEP fields appear after type change');
     assert.ok(!panel.querySelector('[data-indent-on="Indent 1"]'), 'indents hidden in STEP');
     assert.equal(shim.state.plugin.knob[0].hapticMode, 1, 'in-memory config updated');
-    assert.ok(!shim.calls.find((c) => c[0] === 'pluginSetKnobConfig'), 'no save on type change');
+    const save = shim.calls.find((c) => c[0] === 'pluginSetKnobConfig');
+    assert.ok(save, 'type change commits to the device');
+    assert.equal(save[3].hapticMode, 1, 'saved config has new type');
     // Step count gates the names table live: 16 -> table shows
     const steps = panel.querySelector('[data-field="Steps"]');
     steps.value = '16';
@@ -337,6 +371,7 @@ test('changing Type re-renders fields immediately, without saving', async () => 
     steps.value = '24';
     steps.dispatch('change');
     assert.equal(panel.querySelectorAll('.steps input').length, 0, 'table hidden at 24 steps');
+    assert.equal(shim.state.plugin.knob[0].hapticSteps, 24, 'step count committed');
 });
 
 test('color scheme swatch sits by the name field and opens the picker', async () => {

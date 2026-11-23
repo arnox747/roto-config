@@ -216,16 +216,17 @@ function renderDevice() {
     const mode = state.mode;
     const showing = state.connected && mode && mode !== 'MIX';
     const store = mode === 'PLUGIN' ? state.plugin : state.midi;
+    const base = state.page * 8;
     for (let i = 0; i < 8; i++) {
         let upper = BLANK_PART();
         let lower = BLANK_PART();
         let label = '';
         if (showing) {
-            const k = store.knob[i];
-            const b = store.button[i];
+            const k = store.knob[base + i];
+            const b = store.button[base + i];
             if (k && !k.unconfigured && k.controlName) upper = { text: k.controlName, scheme: getColorScheme(k.colorScheme) };
             if (b && !b.unconfigured && b.controlName) lower = { text: b.controlName, scheme: getColorScheme(b.colorScheme) };
-            label = String(i + 1);
+            label = String(base + i + 1);
         }
         paintScreen(deviceRefs.displays[i], upper, lower);
         deviceRefs.switches[i].querySelector('text').textContent = label;
@@ -234,6 +235,32 @@ function renderDevice() {
     if (state.connected && mode === 'MIDI') mainText = state.midi.setupName;
     else if (state.connected && mode === 'PLUGIN') mainText = state.plugin.name;
     paintScreen(deviceRefs.main, { text: mainText, scheme: SCHEME.black }, BLANK_PART());
+    renderGroups();
+}
+
+// Group selector: 8 buttons of 8 controls each (64 total in plugin mode,
+// 32 total in MIDI — the firmware only defines 32 MIDI controls).
+function renderGroups() {
+    const row = $('groups');
+    const mode = state.mode;
+    const showing = state.connected && mode && mode !== 'MIX';
+    row.style.display = showing ? 'flex' : 'none';
+    if (!showing) return;
+    const count = mode === 'PLUGIN' ? PLUGIN_CONTROL_COUNT : MIDI_CONTROL_COUNT;
+    const groups = count / 8;
+    if (state.page >= groups) state.page = 0;
+    row.replaceChildren(...Array.from({ length: groups }, (_, g) => {
+        const b = el('button', { class: 'group' + (g === state.page ? ' active' : '') }, `${g * 8 + 1}-${g * 8 + 8}`);
+        b.addEventListener('click', () => {
+            if (state.page === g) return;
+            state.page = g;
+            clearDeviceSelection();
+            state.selected = null;
+            renderConfig();
+            renderDevice();
+        });
+        return b;
+    }));
 }
 
 //
@@ -319,6 +346,7 @@ function nameColorRow(name, colorIdx) {
         if (result && typeof result.response === 'number') {
             swatch.style.background = getColorScheme(result.response).bgColor;
             swatch.dataset.value = String(result.response);
+            void saveCurrentControl();
         }
     });
     return el('div', { class: 'field' },
@@ -342,6 +370,7 @@ function ledColorRow(onIdx, offIdx) {
             if (result && typeof result.response === 'number') {
                 swatch.style.background = getColorScheme(result.response).bgColor;
                 swatch.dataset.value = String(result.response);
+                void saveCurrentControl();
             }
         });
         return swatch;
@@ -359,8 +388,13 @@ function noteField(label, value) {
             el('button', { 'data-note-field': label }, 'Pick…')));
     wrap.querySelector(`[data-note-field="${label}"]`).addEventListener('click', async () => {
         const result = await call(api.showNotePickerDialog, `Choose note for ${label.toLowerCase()}`);
-        if (result && typeof result.response === 'number')
+        if (result && typeof result.response === 'number') {
             wrap.querySelector('span').textContent = noteName(result.response);
+            // Note is the same value as the CC/param field — keep them in sync.
+            const cc = $('config-panel').querySelector('[data-field="CC / param"]');
+            if (cc) cc.value = String(result.response);
+            void saveCurrentControl();
+        }
     });
     return wrap;
 }
@@ -484,12 +518,13 @@ function renderConfig() {
     panel.replaceChildren(...parts);
 
     // Type and step count gate the visible fields: apply the new value to the
-    // in-memory config and re-render immediately (Save persists to the device).
+    // in-memory config, re-render, then commit.
     const typeSelect = panel.querySelector('[data-field="Type"]');
     if (typeSelect)
         typeSelect.addEventListener('change', () => {
             config.hapticMode = Number(typeSelect.value);
             renderConfig();
+            void saveCurrentControl();
         });
     const stepsInput = panel.querySelector('[data-field="Steps"]');
     if (stepsInput)
@@ -497,69 +532,16 @@ function renderConfig() {
             const v = parseInt(stepsInput.value, 10);
             if (!Number.isNaN(v)) config.hapticSteps = v;
             renderConfig();
+            void saveCurrentControl();
         });
 
-    $('config-save').addEventListener('click', async () => {
-        const form = panel;
-        const value = (label) => {
-            const node = form.querySelector(`[data-field="${label}"]`);
-            return node ? node.value : undefined;
-        };
-        const number = (label, fallback) => {
-            const v = parseInt(value(label), 10);
-            return Number.isNaN(v) ? fallback : v;
-        };
-        const colorValue = (label, fallback) => {
-            const node = form.querySelector(`[data-color-field="${label}"]`);
-            return node ? parseInt(node.dataset.value, 10) : fallback;
-        };
-        const configOut = {
-            controlMode: number('Mode', 0),
-            minValue: number('Min', 0),
-            maxValue: number('Max', 0),
-            controlName: value('Name') || '',
-            colorScheme: colorValue('Color scheme', 1),
-            hapticMode: number('Type', 0),
-            hapticSteps: 0,
-            stepNames: c && c.stepNames ? c.stepNames.slice() : Array(STEP_COUNT).fill(''),
-        };
-        if (isMidi) {
-            configOut.controlChannel = number('Channel', 1);
-            configOut.controlParam = number('CC / param', 0);
-            configOut.nrpnAddress = number('NRPN address', 0);
-            if (!isKnob) {
-                configOut.ledOnColor = colorValue('LED on color', 0);
-                configOut.ledOffColor = colorValue('LED off color', 0);
-            }
-        } else {
-            // Not in the plugin config protocol (see renderConfig) — carry
-            // through the device's current values.
-            configOut.mappedParam = c ? c.mappedParam : 0;
-            configOut.macroParam = c ? !!c.macroParam : false;
-            configOut.paramHash = c ? c.paramHash : [0, 0, 0, 0, 0, 0, 0, 0];
-            if (!isKnob) {
-                configOut.ledOnColor = colorValue('LED on color', 0);
-                configOut.ledOffColor = colorValue('LED off color', 0);
-            }
-        }
-        // Indents only exist in KNOB type; other types keep the device values.
-        if (isKnob) {
-            const showIndents = configOut.hapticMode === 0;
-            configOut.hapticIndent1 = showIndents ? readIndent(form, 'Indent 1', 'hapticIndent1', c) : (c ? c.hapticIndent1 : 255);
-            configOut.hapticIndent2 = showIndents ? readIndent(form, 'Indent 2', 'hapticIndent2', c) : (c ? c.hapticIndent2 : 255);
-        }
-        // Steps field only exists in STEP (knob) / TOGGLE (button) type.
-        if (configOut.hapticMode === 1) {
-            const maxSteps = isKnob ? (isMidi ? 16 : 24) : STEP_COUNT;
-            configOut.hapticSteps = number('Steps', isKnob ? maxSteps : 2);
-            const stepInputs = Array.from(form.querySelectorAll('.steps input'));
-            if (stepInputs.length)
-                configOut.stepNames = stepInputs.map((i) => i.value);
-        }
-        configOut.stepNames = configOut.stepNames
-            .concat(Array(STEP_COUNT).fill('')).slice(0, STEP_COUNT);
-        await saveConfig(sel, configOut);
+    // Commit-on-edit: every other field saves itself as soon as it changes.
+    panel.querySelectorAll('input, select').forEach((n) => {
+        if (n === typeSelect || n === stepsInput) return;
+        n.addEventListener('change', () => void saveCurrentControl());
     });
+
+    $('config-save').addEventListener('click', () => void saveCurrentControl());
 
     $('config-clear').addEventListener('click', async () => {
         if (!confirm(`Clear ${sel.kind} ${sel.index} (${isMidi ? 'MIDI setup' : 'plugin'})?`)) return;
@@ -615,6 +597,80 @@ async function saveConfig(sel, configOut) {
     toast('Saved');
     await reloadConfigs(sel.scope);
     renderConfig(); // reflect reloaded values (step-name table show/hide)
+}
+
+// Commit-on-edit: read the live form and save the selected control.
+function buildConfigOut() {
+    const sel = state.selected;
+    const store = sel.scope === 'midi' ? state.midi : state.plugin;
+    const config = store[sel.kind][sel.index];
+    const isMidi = sel.scope === 'midi';
+    const isKnob = sel.kind === 'knob';
+    const c = config && !config.unconfigured ? config : null;
+    const form = $('config-panel');
+    const value = (label) => {
+        const node = form.querySelector(`[data-field="${label}"]`);
+        return node ? node.value : undefined;
+    };
+    const number = (label, fallback) => {
+        const v = parseInt(value(label), 10);
+        return Number.isNaN(v) ? fallback : v;
+    };
+    const colorValue = (label, fallback) => {
+        const node = form.querySelector(`[data-color-field="${label}"]`);
+        return node ? parseInt(node.dataset.value, 10) : fallback;
+    };
+    const configOut = {
+        controlMode: number('Mode', 0),
+        minValue: number('Min', 0),
+        maxValue: number('Max', 0),
+        controlName: value('Name') || '',
+        colorScheme: colorValue('Color scheme', 1),
+        hapticMode: number('Type', 0),
+        hapticSteps: 0,
+        stepNames: c && c.stepNames ? c.stepNames.slice() : Array(STEP_COUNT).fill(''),
+    };
+    if (isMidi) {
+        configOut.controlChannel = number('Channel', 1);
+        configOut.controlParam = number('CC / param', 0);
+        configOut.nrpnAddress = number('NRPN address', 0);
+        if (!isKnob) {
+            configOut.ledOnColor = colorValue('LED on color', 0);
+            configOut.ledOffColor = colorValue('LED off color', 0);
+        }
+    } else {
+        // Not in the plugin config protocol (see renderConfig) — carry
+        // through the device's current values.
+        configOut.mappedParam = c ? c.mappedParam : 0;
+        configOut.macroParam = c ? !!c.macroParam : false;
+        configOut.paramHash = c ? c.paramHash : [0, 0, 0, 0, 0, 0, 0, 0];
+        if (!isKnob) {
+            configOut.ledOnColor = colorValue('LED on color', 0);
+            configOut.ledOffColor = colorValue('LED off color', 0);
+        }
+    }
+    // Indents only exist in KNOB type; other types keep the device values.
+    if (isKnob) {
+        const showIndents = configOut.hapticMode === 0;
+        configOut.hapticIndent1 = showIndents ? readIndent(form, 'Indent 1', 'hapticIndent1', c) : (c ? c.hapticIndent1 : 255);
+        configOut.hapticIndent2 = showIndents ? readIndent(form, 'Indent 2', 'hapticIndent2', c) : (c ? c.hapticIndent2 : 255);
+    }
+    // Steps field only exists in STEP (knob) / TOGGLE (button) type.
+    if (configOut.hapticMode === 1) {
+        const maxSteps = isKnob ? (isMidi ? 16 : 24) : STEP_COUNT;
+        configOut.hapticSteps = number('Steps', isKnob ? maxSteps : 2);
+        const stepInputs = Array.from(form.querySelectorAll('.steps input'));
+        if (stepInputs.length)
+            configOut.stepNames = stepInputs.map((i) => i.value);
+    }
+    configOut.stepNames = configOut.stepNames
+        .concat(Array(STEP_COUNT).fill('')).slice(0, STEP_COUNT);
+    return configOut;
+}
+
+async function saveCurrentControl() {
+    if (!state.selected) return;
+    await saveConfig(state.selected, buildConfigOut());
 }
 
 //
