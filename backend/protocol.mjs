@@ -164,7 +164,7 @@ function getMode() {
 
 function setMode(modeName, firstVisibleControlIndex) {
     return {
-        payload: encodeRequest(constants.GENERAL, constants.GENERAL_SET_ATARI_MODE, [MODE_NAMES.indexOf(modeName), firstVisibleControlIndex]),
+        payload: encodeRequest(constants.GENERAL, constants.GENERAL_SET_ATARI_MODE, [MODE_NAMES.indexOf(modeName.toUpperCase()), firstVisibleControlIndex]),
         expectBytes: 0,
         handler: () => undefined,
     };

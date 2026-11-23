@@ -4,7 +4,9 @@
 //
 
 const api = window.backend || null;
-const CONTROL_COUNT = 40;
+// Slot counts per mode, from the shipped app's device constants.
+const MIDI_CONTROL_COUNT = 32;   // totalMidiKnobCount / totalMidiButtonCount
+const PLUGIN_CONTROL_COUNT = 64; // totalPluginKnobCount / totalPluginButtonCount
 const NAME_LENGTH = 13;
 const STEP_COUNT = 16;
 
@@ -65,9 +67,11 @@ const state = {
     selected: null, // { scope: 'midi'|'plugin', kind: 'knob'|'button', index }
 };
 
-for (let i = 0; i < CONTROL_COUNT; i++) {
+for (let i = 0; i < MIDI_CONTROL_COUNT; i++) {
     state.midi.knob.push(null);
     state.midi.button.push(null);
+}
+for (let i = 0; i < PLUGIN_CONTROL_COUNT; i++) {
     state.plugin.knob.push(null);
     state.plugin.button.push(null);
 }
@@ -157,7 +161,7 @@ function renderMidi() {
     $('midi-setup-name').textContent = state.midi.setupName || '(unnamed setup)';
     const container = $('midi-controls');
     container.replaceChildren();
-    for (let i = 0; i < CONTROL_COUNT; i++) {
+    for (let i = 0; i < MIDI_CONTROL_COUNT; i++) {
         const k = state.midi.knob[i];
         const b = state.midi.button[i];
         const hasConfig = (k && !k.unconfigured) || (b && !b.unconfigured);
@@ -191,7 +195,7 @@ function renderPlugin() {
         container.appendChild(el('div', { class: 'card muted' }, 'Load a plugin (Add / ⏮ / ⏭) to view its control mapping.'));
         return;
     }
-    for (let i = 0; i < CONTROL_COUNT; i++) {
+    for (let i = 0; i < PLUGIN_CONTROL_COUNT; i++) {
         const k = state.plugin.knob[i];
         const b = state.plugin.button[i];
         const hasConfig = (k && !k.unconfigured) || (b && !b.unconfigured);
@@ -451,7 +455,7 @@ async function loadMidi() {
     const current = await call(api.midiGetCurrentSetup);
     state.midi.setupIndex = current.setupIndex;
     state.midi.setupName = current.setupName;
-    await Promise.all(Array.from({ length: CONTROL_COUNT }, (_, i) => Promise.all([
+    await Promise.all(Array.from({ length: MIDI_CONTROL_COUNT }, (_, i) => Promise.all([
         api.midiGetKnobConfig(state.midi.setupIndex, i).then((c) => { state.midi.knob[i] = c; }).catch(() => { state.midi.knob[i] = null; }),
         api.midiGetButtonConfig(state.midi.setupIndex, i).then((c) => { state.midi.button[i] = c; }).catch(() => { state.midi.button[i] = null; }),
     ])));
@@ -474,7 +478,7 @@ async function loadPluginInfo() {
 
 async function loadPluginConfigs() {
     if (!state.plugin.hash) return;
-    await Promise.all(Array.from({ length: CONTROL_COUNT }, (_, i) => Promise.all([
+    await Promise.all(Array.from({ length: PLUGIN_CONTROL_COUNT }, (_, i) => Promise.all([
         api.pluginGetKnobConfig(state.plugin.hash, i).then((c) => { state.plugin.knob[i] = c; }).catch(() => { state.plugin.knob[i] = null; }),
         api.pluginGetButtonConfig(state.plugin.hash, i).then((c) => { state.plugin.button[i] = c; }).catch(() => { state.plugin.button[i] = null; }),
     ])));
@@ -499,10 +503,20 @@ async function onConnected() {
     try {
         const mode = await call(api.getMode);
         state.mode = mode.mode;
-    } catch { /* non-fatal */ }
+    } catch {
+        logLine('Could not read device mode; not loading configs.', 'warn');
+        renderTabs();
+        return;
+    }
     renderTabs();
-    await loadMidi();
-    await loadPluginInfo();
+    // The device only answers a mode's config reads while in that mode
+    // (MIX reads both), so load only what the current mode can serve.
+    if (state.mode === 'PLUGIN')
+        await loadPluginInfo().catch(() => {});
+    else if (state.mode === 'MIDI')
+        await loadMidi();
+    else
+        await Promise.all([loadMidi(), loadPluginInfo().catch(() => {})]);
 }
 
 function onDisconnected() {
@@ -535,30 +549,38 @@ function init() {
     api.on('log', (line) => logLine(line));
     api.on('connected', onConnected);
     api.on('disconnected', onDisconnected);
-    api.on('mode', (info) => {
+    api.on('mode', async (info) => {
         state.mode = info.mode;
         if (info.mode) {
             const tab = info.mode.toLowerCase();
             if (tab !== state.tab) setTab(tab);
         }
         renderTabs();
+        // Switching (or being switched) into a mode: load what it can serve.
+        if (info.mode === 'MIDI')
+            await loadMidi();
+        else if (info.mode === 'PLUGIN') {
+            await loadPluginInfo().catch(() => {});
+            await loadPluginConfigs().catch(() => {});
+        }
     });
     api.on('midi-setup-changed', async (setupIndex) => {
         state.midi.setupIndex = setupIndex;
-        await loadMidi();
+        if (state.mode !== 'PLUGIN') await loadMidi();
     });
     api.on('midi-control-learned', (info) => {
         logLine(`Learned MIDI ${info.controlType} ${info.controlIndex}`);
-        if (info.setupIndex === state.midi.setupIndex) loadMidi();
+        if (info.setupIndex === state.midi.setupIndex && state.mode !== 'PLUGIN') loadMidi();
     });
     api.on('plugin-changed', async (pluginHash) => {
         state.plugin.hash = pluginHash;
+        if (state.mode === 'MIDI') return;
         await loadPluginInfo();
         await loadPluginConfigs();
     });
     api.on('plugin-control-learned', (info) => {
         logLine(`Learned plugin ${info.controlType} ${info.controlIndex}`);
-        loadPluginConfigs();
+        if (state.mode !== 'MIDI') loadPluginConfigs();
     });
     api.on('firmware-update-required', () => toast('Firmware update required — awaiting confirmation', 'warn'));
     api.on('firmware-updating', () => { state.updating = true; renderStatus(); toast('Firmware update in progress…', 'warn'); });

@@ -14,7 +14,7 @@ const FIRMWARE = new URL('../firmware/roto_control_rp2040_v3.2.0_dcf8018.uf2', i
 // A serial port that answers the protocol: the version request and the
 // maintenance reboot chain (two no-data OK responses).
 class FakeSerialPort extends EventEmitter {
-    constructor(path, { baudRate } = {}) {
+    constructor({ path, baudRate } = {}) {
         super();
         this.path = path;
         this.baudRate = baudRate;
@@ -115,8 +115,8 @@ function makeFakes() {
             detach(dev) { handlers.detach?.(dev); },
         },
         ports: { list: async () => testState.currentPorts },
-        PortClass: function (path, opts) {
-            const p = new FakeSerialPort(path, opts);
+        PortClass: function (opts) {
+            const p = new FakeSerialPort(opts);
             openedPorts.push(p);
             return p;
         },

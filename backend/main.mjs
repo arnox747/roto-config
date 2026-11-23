@@ -77,7 +77,7 @@ function startConnectionManager() {
 //
 
 function deviceOnly(fn) {
-    return (...args) => {
+    return (_e, ...args) => {
         const device = getConnectedDevice();
         if (!device) {
             log('No Roto device connected.');

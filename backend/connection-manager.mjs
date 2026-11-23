@@ -21,6 +21,7 @@ const PRODUCT_ID_STR = 'F010';
 
 let portList, PortClass, prompts, events, appQuit;
 let connectedDevice = null;
+let pollInFlight = false;
 let lastFirmwareUpdateDeviceId = null;
 let inited = false;
 
@@ -53,6 +54,8 @@ function onUsbDetached(usbDevice) {
 }
 
 function considerSerialPort(port, devicePorts) {
+    if (typeof port.path !== 'string' || port.path.length === 0)
+        return; // port still enumerating — the next poll will see it
     if (typeof port.vendorId !== 'string'
         || typeof port.productId !== 'string'
         || port.vendorId.toUpperCase() !== VENDOR_ID_STR
@@ -69,16 +72,25 @@ function considerSerialPort(port, devicePorts) {
 }
 
 async function pollForDevicePorts() {
-    const updatedDevices = {};
-    const ports = await portList.list();
-    ports.forEach((port) => considerSerialPort(port, updatedDevices));
+    // A device can fire several USB events back to back during
+    // enumeration; only one poll/connect may run at a time.
+    if (pollInFlight)
+        return;
+    pollInFlight = true;
+    try {
+        const updatedDevices = {};
+        const ports = await portList.list();
+        ports.forEach((port) => considerSerialPort(port, updatedDevices));
 
-    // In debug builds the device exposes a second serial port for the
-    // debug console; sorting makes the admin port (smaller path) first.
-    for (const device of Object.values(updatedDevices))
-        device.paths = device.paths.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+        // In debug builds the device exposes a second serial port for the
+        // debug console; sorting makes the admin port (smaller path) first.
+        for (const device of Object.values(updatedDevices))
+            device.paths = device.paths.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
 
-    await considerUpdatedDevices(updatedDevices);
+        await considerUpdatedDevices(updatedDevices);
+    } finally {
+        pollInFlight = false;
+    }
 }
 
 async function considerUpdatedDevices(updatedDevices) {
@@ -107,7 +119,7 @@ async function connectToDevice(updatedDevices, id) {
     try {
         device = await connectDevice({
             id,
-            createPort: () => new PortClass(updatedDevices[id].paths[0].path, { baudRate: BAUD_RATE }),
+            createPort: () => new PortClass({ path: updatedDevices[id].paths[0].path, baudRate: BAUD_RATE, autoOpen: false }),
             events,
         });
     } catch (error) {
