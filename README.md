@@ -42,9 +42,18 @@ With no device connected the app opens normally, shows
 
 > **macOS Gatekeeper note:** a freshly downloaded Electron in
 > `node_modules` may be blocked or trashed by XProtect on some managed
-> machines. If `npx electron .` dies with SIGKILL, check the console for a
-> Gatekeeper/XProtect prompt and allow the binary (or install on a
-> non-managed machine).
+> machines (the release binary is only linker-signed). If `npx electron .`
+> dies with SIGKILL or `ENOENT`, re-extract and re-sign it:
+>
+> ```sh
+> cd node_modules/electron
+> rm -rf dist
+> unzip -q ~/Library/Caches/electron/*/electron-v31.7.7-darwin-arm64.zip -d dist
+> codesign --force --deep -s - dist/Electron.app
+> cd ../..
+> ```
+>
+> (or install on a non-managed machine, where no re-signing is needed)
 
 ## Project layout
 
