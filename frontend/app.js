@@ -138,7 +138,7 @@ function highlightElements(x, y) {
 
 function buildDevice() {
     const svg = elSvg('svg', { xmlns: SVG_NS, viewBox: '0 0 2002 581', 'font-size': 12, 'stroke-width': 1, 'font-weight': 'bold' });
-    svg.appendChild(elSvg('rect', { class: 'device-bounds', x: 0.5, y: 0.5, width: 2000, height: 579, stroke: 'none' }));
+    svg.appendChild(elSvg('rect', { class: 'device-bounds', x: 0.5, y: 0.5, width: 2000, height: 579, fill: 'none', stroke: 'none' }));
 
     const main = elSvg('g', { id: 'display_main', class: 'display', transform: 'translate(168, 112)' });
     for (const n of screenElements()) main.appendChild(n);

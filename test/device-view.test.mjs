@@ -24,6 +24,11 @@ test('buildDevice creates the full device structure', async () => {
     assert.ok(svg, 'svg root exists');
     assert.equal(svg.getAttribute('viewBox'), '0 0 2002 581');
 
+    // The bounds rect must not paint: default SVG fill is black and would
+    // cover the base-artwork background (the "black box" bug).
+    const bounds = svg.querySelector('.device-bounds');
+    assert.equal(bounds.getAttribute('fill'), 'none', 'device-bounds fill is none');
+
     for (let i = 0; i < 8; i++) {
         const enc = dev.querySelector(`#encoder_${i}`);
         assert.ok(enc, `#encoder_${i} exists`);
