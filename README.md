@@ -21,7 +21,11 @@ copy its source. Instead it re-implements the observable behavior:
   firmware version — this is the only way to get identical device behavior
   without rewriting RP2040 firmware).
 
-The UI is functionally equivalent, not pixel-identical.
+The device view is the shipped UI itself: the device sprite plus the exact
+SVG control geometry from the original app, so knobs, displays and switches
+line up with the artwork. Click a knob or button on the device to edit that
+control's configuration; the config editor beside it is functionally
+equivalent (not pixel-identical) to the shipped editor.
 
 ## Requirements
 
@@ -73,6 +77,8 @@ backend/
 frontend/
   index.html            main window (MIDI / PLUGIN / MIX tabs, log panel)
   app.js                renderer logic (no framework; talks to main via `window.backend`)
+  color-schemes.js      the device's 83 color schemes (verbatim from shipped build)
+  asset/                device sprite, active-knob highlight, MI logo
   style.css
   ipc-to-backend.js     preload bridge (context isolation)
   dialog-text-input.html / dialog-color-picker.html / dialog-note-picker.html

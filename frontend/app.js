@@ -39,6 +39,7 @@ const state = {
     version: null,
     mode: null,
     tab: 'midi',
+    page: 0, // visible page; phase 1 renders page 0 only (slots 0-7)
     midi: { setupIndex: 0, setupName: '', knob: [], button: [] },
     plugin: { hash: null, name: '', type: null, knob: [], button: [] },
     selected: null, // { scope: 'midi'|'plugin', kind: 'knob'|'button', index }
@@ -157,6 +158,7 @@ function buildDevice() {
         const enc = elSvg('g', { id: `encoder_${i}`, class: 'encoder', stroke: 'none', transform: `translate(${ENCODER_X[i]}, 0)` });
         const knob = elSvg('g', { class: 'knob', transform: 'rotate(-135, 0, 0)', 'pointer-events': 'all' });
         knob.appendChild(elSvg('circle', { cx: 0, cy: 0, r: 69, fill: 'none' }));
+        knob.addEventListener('click', () => selectDeviceControl('knob', i));
         enc.appendChild(knob);
         enc.appendChild(highlightElements(-80, -80));
         encoders.appendChild(enc);
@@ -178,6 +180,7 @@ function buildDevice() {
         const sw = elSvg('g', { id: `switch_${i}`, transform: `translate(${SWITCH_X[i]}, 0)` });
         const btn = elSvg('g', { class: 'button', 'pointer-events': 'all' });
         btn.appendChild(elSvg('rect', { width: 100, height: 100, fill: 'none', stroke: 'none', rx: 11.5, ry: 11.5 }));
+        btn.addEventListener('click', () => selectDeviceControl('button', i));
         const label = elSvg('text', { x: 50, y: 79, 'text-anchor': 'middle', fill: '#fff', 'font-size': 44 });
         label.appendChild(document.createTextNode('32'));
         btn.appendChild(label);
@@ -487,6 +490,7 @@ function renderConfig() {
     });
 
     $('config-close').addEventListener('click', () => {
+        clearDeviceSelection();
         state.selected = null;
         renderConfig();
         renderMidi();
@@ -501,6 +505,21 @@ function selectControl(scope, kind, index) {
     renderMidi();
     renderPlugin();
     renderDevice();
+}
+
+// Device-shape selection: the clickable targets are the encoders (knobs) and
+// switch buttons on page 0. MIX mode and disconnect are not selectable.
+function selectDeviceControl(kind, i) {
+    if (!state.connected || !state.mode || state.mode === 'MIX') return;
+    for (const enc of deviceRefs.encoders) enc.classList.remove('selected');
+    for (const sw of deviceRefs.switches) sw.classList.remove('selected');
+    (kind === 'knob' ? deviceRefs.encoders[i] : deviceRefs.switches[i]).classList.add('selected');
+    selectControl(state.tab, kind, state.page * 8 + i);
+}
+
+function clearDeviceSelection() {
+    for (const enc of deviceRefs.encoders) enc.classList.remove('selected');
+    for (const sw of deviceRefs.switches) sw.classList.remove('selected');
 }
 
 async function saveConfig(sel, configOut) {
@@ -605,6 +624,7 @@ function onDisconnected() {
     state.version = null;
     state.mode = null;
     state.selected = null;
+    clearDeviceSelection();
     for (const list of [state.midi.knob, state.midi.button, state.plugin.knob, state.plugin.button])
         list.fill(null);
     state.plugin.hash = null;

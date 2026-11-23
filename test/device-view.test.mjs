@@ -129,3 +129,67 @@ test('PLUGIN mode renders plugin knob names in the plugin scheme', async () => {
     assert.equal(fill(screen(shim, '#display_0 .upper-bg')), palette(56).bgColor);
     assert.equal(screen(shim, '#display_main .upper-text').textContent, 'MyPlugin');
 });
+
+test('clicking an encoder selects and highlights its knob', async () => {
+    const shim = await connectedMidi();
+    dev(shim).querySelector('#encoder_3 .knob').dispatch('click');
+    assert.ok(dev(shim).querySelector('#encoder_3').classList.contains('selected'), 'encoder_3 highlighted');
+    assert.deepEqual(shim.state.selected, { scope: 'midi', kind: 'knob', index: 3 });
+    assert.equal(shim.byId['config-panel'].style.display, '', 'config panel shown');
+    assert.equal(shim.byId['config-empty'].style.display, 'none', 'placeholder hidden');
+});
+
+test('clicking a switch selects and highlights its button', async () => {
+    const shim = await connectedMidi();
+    dev(shim).querySelector('#switch_2 .button').dispatch('click');
+    assert.ok(dev(shim).querySelector('#switch_2').classList.contains('selected'), 'switch_2 highlighted');
+    assert.deepEqual(shim.state.selected, { scope: 'midi', kind: 'button', index: 2 });
+});
+
+test('selecting another control moves the highlight', async () => {
+    const shim = await connectedMidi();
+    dev(shim).querySelector('#encoder_3 .knob').dispatch('click');
+    dev(shim).querySelector('#encoder_5 .knob').dispatch('click');
+    assert.ok(!dev(shim).querySelector('#encoder_3').classList.contains('selected'), 'previous cleared');
+    assert.ok(dev(shim).querySelector('#encoder_5').classList.contains('selected'), 'new one highlighted');
+    assert.deepEqual(shim.state.selected, { scope: 'midi', kind: 'knob', index: 5 });
+});
+
+test('clicks are ignored in MIX mode', async () => {
+    const shim = await connectedMidi();
+    await shim.fire.mode({ mode: 'MIX' });
+    await shim.tick();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    assert.ok(!dev(shim).querySelector('#encoder_0').classList.contains('selected'));
+    assert.equal(shim.state.selected, null);
+});
+
+test('clicks are ignored while disconnected', async () => {
+    const shim = await connectedMidi();
+    await shim.fire.disconnected();
+    await shim.tick();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    assert.ok(!dev(shim).querySelector('#encoder_0').classList.contains('selected'));
+    assert.equal(shim.state.selected, null);
+});
+
+test('closing the config panel clears the highlight', async () => {
+    const shim = await connectedMidi();
+    dev(shim).querySelector('#encoder_1 .knob').dispatch('click');
+    assert.ok(dev(shim).querySelector('#encoder_1').classList.contains('selected'));
+    shim.byId['config-panel'].querySelector('#config-close').dispatch('click');
+    assert.ok(!dev(shim).querySelector('#encoder_1').classList.contains('selected'));
+    assert.equal(shim.state.selected, null);
+});
+
+test('saving an unconfigured knob sends midiSetKnobConfig with page-0 global index', async () => {
+    const shim = await connectedMidi();
+    dev(shim).querySelector('#encoder_1 .knob').dispatch('click');
+    shim.byId['config-panel'].querySelector('#config-save').dispatch('click');
+    await shim.tick();
+    const save = shim.calls.find((c) => c[0] === 'midiSetKnobConfig');
+    assert.ok(save, 'midiSetKnobConfig was called');
+    assert.equal(save[1], 0, 'setup index');
+    assert.equal(save[2], 1, 'control index');
+    assert.equal(typeof save[3], 'object', 'config object');
+});

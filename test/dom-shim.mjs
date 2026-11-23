@@ -94,6 +94,17 @@ function matchesSimple(node, sel) {
     return node.tagName === sel;
 }
 
+// Deep id search so getElementById finds dynamically rendered elements
+// (e.g. #config-save inside #config-panel) like a real document does.
+function findById(root, id) {
+    if (root.attrs && root.attrs.id === id) return root;
+    for (const c of root.children || []) {
+        const r = findById(c, id);
+        if (r) return r;
+    }
+    return null;
+}
+
 function makeBackend(calls, listeners) {
     const ok = (v) => async () => v;
     const push = (name) => async (...a) => calls.push([name, ...a]);
@@ -154,7 +165,14 @@ export function createShim() {
     const backend = makeBackend(calls, listeners);
     const byId = {};
     const document = {
-        getElementById: (id) => byId[id] || (byId[id] = new FakeEl('div')),
+        getElementById: (id) => {
+            if (byId[id]) return byId[id];
+            for (const root of Object.values(byId)) {
+                const found = findById(root, id);
+                if (found) return found;
+            }
+            return (byId[id] = new FakeEl('div'));
+        },
         createElement: (tag) => new FakeEl(tag),
         createElementNS: (ns, tag) => new FakeEl(tag),
         createTextNode: (t) => { const n = new FakeEl('#text'); n._text = String(t); return n; },
