@@ -1,0 +1,13 @@
+# tools/capture — real-Chromium render capture for the device view
+
+Loads `frontend/index.html` in a real Electron window with a fake backend
+(mirrors `test/dom-shim.mjs`), waits for a simulated connect, and writes a
+screenshot to `capture-out.png` plus DOM info to stdout.
+
+Use for visual verification that a DOM shim can't give you (CSS, PNG
+background, fonts, actual layout):
+
+    node_modules/.bin/electron tools/capture/main.js
+
+The fake backend's mode is set in `preload.cjs` (`getMode: ok({ mode: ... })`)
+— change it to capture MIX / PLUGIN states. `capture-out.png` is gitignored.
