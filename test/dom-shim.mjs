@@ -1,0 +1,181 @@
+// Minimal DOM shim for running frontend/app.js under node:test.
+// Not a real DOM: no CSS, no geometry, no layout. Just enough for init,
+// render, and event-wiring tests. Extend sparingly.
+
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+class FakeEl {
+    constructor(tag) {
+        this.tagName = tag;
+        this.children = [];
+        this.attrs = {};
+        this.style = {};
+        this._class = new Set();
+        this._text = '';
+        this.parent = null;
+        this.listeners = {};
+        this._dataset = {};
+        this.classList = {
+            add: (c) => this._class.add(c),
+            remove: (c) => this._class.delete(c),
+            toggle: (c, on) => {
+                const has = this._class.has(c);
+                const want = on === undefined ? !has : !!on;
+                want ? this._class.add(c) : this._class.delete(c);
+                return want;
+            },
+            contains: (c) => this._class.has(c),
+        };
+    }
+    get dataset() { return this._dataset; }
+    get className() { return [...this._class].join(' '); }
+    set className(v) { this._class = new Set(String(v).split(/\s+/).filter(Boolean)); }
+    setAttribute(k, v) {
+        this.attrs[k] = String(v);
+        if (k === 'class') this._class = new Set(String(v).split(/\s+/).filter(Boolean));
+    }
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+    appendChild(c) { this.children.push(c); c.parent = this; return c; }
+    replaceChildren(...cs) { this.children = cs; for (const c of cs) c.parent = this; }
+    addEventListener(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
+    removeEventListener() {}
+    dispatch(ev) { for (const fn of [...(this.listeners[ev] || [])]) fn({ target: this }); }
+    querySelector(sel) { return findDeep(this, sel); }
+    querySelectorAll(sel) { return findDeepAll(this, sel); }
+    set textContent(v) { this._text = String(v); this.children = []; }
+    get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
+    get value() { return this.attrs.value ?? ''; }
+    set value(v) { this.attrs.value = String(v); }
+    get firstChild() { return this.children[0] || null; }
+    get childElementCount() { return this.children.length; }
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); }
+    focus() {}
+    select() {}
+}
+
+function findDeep(root, sel) {
+    for (const c of root.children) {
+        if (matches(c, sel)) return c;
+        const r = findDeep(c, sel);
+        if (r) return r;
+    }
+    return null;
+}
+function findDeepAll(root, sel) {
+    const out = [];
+    const walk = (n) => { for (const c of (n.children || [])) { if (matches(c, sel)) out.push(c); walk(c); } };
+    walk(root);
+    return out;
+}
+// Supports: #id, .class, tag, [attr="value"], and "ancestor .class"/"tag child" compounds.
+function matches(node, sel) {
+    const attrMatch = sel.match(/^\[([\w-]+)="([^"]*)"\]$/);
+    if (attrMatch) return node.attrs[attrMatch[1]] === attrMatch[2];
+    if (sel.includes(' ')) {
+        const parts = sel.split(' ');
+        const last = parts[parts.length - 1];
+        if (!matchesSimple(node, last)) return false;
+        for (const anc of parts.slice(0, -1)) {
+            let n = node.parent;
+            let found = false;
+            while (n) { if (matchesSimple(n, anc)) { found = true; break; } n = n.parent; }
+            if (!found) return false;
+        }
+        return true;
+    }
+    return matchesSimple(node, sel);
+}
+function matchesSimple(node, sel) {
+    if (sel.startsWith('#')) return node.attrs.id === sel.slice(1);
+    if (sel.startsWith('.')) return node._class.has(sel.slice(1));
+    if (sel.startsWith('[')) return node.getAttribute(sel.slice(1, -1)) !== null;
+    return node.tagName === sel;
+}
+
+function makeBackend(calls, listeners) {
+    const ok = (v) => () => v;
+    const push = (name) => (...a) => calls.push([name, ...a]);
+    const configuredMidiKnob = (si, ci) => ({
+        type: 'MIDI', setupIndex: si, controlIndex: ci, controlMode: 0, controlChannel: 1,
+        controlParam: 7, nrpnAddress: 0, minValue: 0, maxValue: 127, controlName: 'Knob A',
+        colorScheme: 1, hapticMode: 0, hapticIndent1: 255, hapticIndent2: 255, hapticSteps: 0,
+        stepNames: Array(16).fill(''),
+    });
+    const pluginKnob = (h, ci) => ({
+        type: 'PLUGIN', pluginHash: h, controlIndex: ci, mappedParam: 4,
+        paramHash: [1, 1, 1, 1, 1, 1, 1, 1], macroParam: false, minValue: 0, maxValue: 16383,
+        controlName: 'Mix', colorScheme: 56, hapticMode: 0, hapticIndent1: 255, hapticIndent2: 255,
+        hapticSteps: 0, stepNames: Array(16).fill(''),
+    });
+    const PLUGIN_HASH = [1, 2, 3, 4, 5, 6, 7, 8];
+    return {
+        on: (ev, cb) => { (listeners[ev] ||= []).push(cb); },
+        onFrontendReady: () => calls.push('onFrontendReady'),
+        getVersion: ok({ major: 3, minor: 2, patch: 0, commit: 'dcf8018' }),
+        getMode: ok({ mode: 'MIDI', firstVisibleControlIndex: 0 }),
+        setMode: push('setMode'),
+        midiGetCurrentSetup: ok({ setupIndex: 0, setupName: 'My Setup' }),
+        midiGetSetup: ok({ setupIndex: 0, setupName: 'My Setup' }),
+        midiSetSetupName: push('midiSetSetupName'),
+        midiGetKnobConfig: (si, ci) => { calls.push(['midiGetKnobConfig', si, ci]); return ci === 0 ? configuredMidiKnob(si, ci) : { type: 'MIDI', setupIndex: si, controlIndex: ci, unconfigured: true }; },
+        midiGetButtonConfig: (si, ci) => { calls.push(['midiGetButtonConfig', si, ci]); return { type: 'MIDI', setupIndex: si, controlIndex: ci, unconfigured: true }; },
+        midiSetKnobConfig: push('midiSetKnobConfig'),
+        midiSetButtonConfig: push('midiSetButtonConfig'),
+        midiClearKnobConfig: push('midiClearKnobConfig'),
+        midiClearButtonConfig: push('midiClearButtonConfig'),
+        pluginGetCurrentPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
+        pluginGetFirstPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
+        pluginGetNextPlugin: ok({ pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Other', pluginType: 0 }),
+        pluginGetKnobConfig: (h, ci) => { calls.push(['pluginGetKnobConfig', h, ci]); return pluginKnob(h, ci); },
+        pluginGetButtonConfig: (h, ci) => { calls.push(['pluginGetButtonConfig', h, ci]); return { type: 'PLUGIN', pluginHash: h, controlIndex: ci, unconfigured: true }; },
+        pluginSetKnobConfig: push('pluginSetKnobConfig'),
+        pluginSetButtonConfig: push('pluginSetButtonConfig'),
+        pluginClearKnobConfig: push('pluginClearKnobConfig'),
+        pluginClearButtonConfig: push('pluginClearButtonConfig'),
+        pluginAddPlugin: push('pluginAddPlugin'),
+        pluginSetPluginName: push('pluginSetPluginName'),
+        pluginClearPlugin: push('pluginClearPlugin'),
+        factoryReset: push('factoryReset'),
+        showTextInputDialog: ok({ response: 'NewName' }),
+        showColorPickerDialog: ok({ response: 5 }),
+        showNotePickerDialog: ok({ response: 60 }),
+        dialogGetConfig: () => ({}),
+        dialogCancel: () => {},
+        dialogOk: push('dialogOk'),
+        openUrl: push('openUrl'),
+    };
+}
+
+export function createShim() {
+    const calls = [];
+    const listeners = {};
+    const backend = makeBackend(calls, listeners);
+    const byId = {};
+    const document = {
+        getElementById: (id) => byId[id] || (byId[id] = new FakeEl('div')),
+        createElement: (tag) => new FakeEl(tag),
+        createElementNS: (ns, tag) => new FakeEl(tag),
+        createTextNode: (t) => { const n = new FakeEl('#text'); n._text = String(t); return n; },
+    };
+    const window = { backend };
+
+    let state = null;
+    const runFrontend = () => {
+        const dir = dirname(fileURLToPath(import.meta.url));
+        const src = readFileSync(join(dir, '..', 'frontend', 'app.js'), 'utf8');
+        const fn = new Function('window', 'document', 'confirm', 'setTimeout', src + '\n;return { state };');
+        ({ state } = fn(window, document, () => true, (f) => f()));
+    };
+    const tick = () => new Promise((r) => setTimeout(r, 10));
+    const fire = {
+        connected: async () => { for (const cb of listeners['connected'] || []) await cb(); },
+        disconnected: async () => { for (const cb of listeners['disconnected'] || []) await cb(); },
+        mode: async (info) => { for (const cb of listeners['mode'] || []) await cb(info); },
+    };
+    return {
+        byId, calls, listeners, fire, tick, runFrontend, document, window,
+        get state() { return state; },
+    };
+}

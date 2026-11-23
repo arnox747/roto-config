@@ -91,10 +91,7 @@ body {
 
 #right h2, #left h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); margin: 0 0 12px; }
 
-/* ---- panels ---- */
-
-.panel { display: none; }
-.panel.active { display: block; }
+/* ---- cards / mode actions ---- */
 
 .card {
     background: var(--bg-panel);
@@ -104,36 +101,25 @@ body {
     margin-bottom: 12px;
 }
 
-.card.row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 12px;
-    margin-bottom: 4px;
-    border-radius: 6px;
-    cursor: pointer;
+#mode-actions { margin-bottom: 12px; }
+#mode-actions h2 { margin: 0 0 8px; }
+
+/* ---- device view ---- */
+
+#device { position: relative; margin-top: 4px; user-select: none; }
+#device svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    /* Base artwork: 1 element, aspect matches the viewBox, so it aligns 1:1 with the overlay. */
+    background: url(asset/device-base.png) center / 100% 100% no-repeat;
 }
-
-.card.row:hover { border-color: var(--accent); }
-.card.row.selected { border-color: var(--accent); background: #2a3040; }
-.card.row.unconfigured { opacity: 0.55; }
-
-.card .idx { width: 28px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
-.card .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card .name.empty { color: var(--text-dim); font-style: italic; }
-
-.badge {
-    font-size: 11px;
-    padding: 2px 8px;
-    border-radius: 10px;
-    background: var(--bg-inset);
-    border: 1px solid var(--border);
-    color: var(--text-dim);
-}
-
-.badge.knob { color: #7ab4ff; }
-.badge.button { color: #e0a83c; }
-.badge.configured { color: var(--ok); border-color: var(--ok); }
+#device .highlight { display: none; }
+#device .selected .highlight { display: block; }
+#device text { pointer-events: none; }
+#device #encoders .encoder,
+#device #displays .display,
+#device #switches .button { cursor: pointer; }
 
 button {
     font: inherit;

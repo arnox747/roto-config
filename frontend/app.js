@@ -120,6 +120,97 @@ async function call(fn, ...args) {
 }
 
 //
+// Device view — SVG overlay on the base artwork. Built once at init;
+// renderDevice() updates text/fill; selection toggles .selected, which
+// CSS turns into the highlight image.
+//
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const HIGHLIGHT_SRC = 'asset/device-active-knob.png';
+const ENCODER_X = [272, 459, 647, 836, 1022, 1210, 1397, 1585];
+const DISPLAY_X = [220, 406, 593, 780, 967, 1154, 1341, 1528];
+const SWITCH_X = [0, 188, 375.5, 562.5, 749.5, 937.5, 1124, 1312];
+const PANEL_BUTTONS = [
+    ['button_mode', 0, 0], ['button_learn', 100, 0], ['button_func', 200, 0],
+    ['button_wtf', 0, 100], ['button_sel', 100, 100], ['button_plus', 200, 100],
+    ['button_left', 0, 200], ['button_right', 200, 200],
+];
+
+function elSvg(tag, attrs = {}) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    return node;
+}
+
+function screenElements() {
+    // One screen: upper and lower 128px paths with centered text.
+    return [
+        elSvg('path', { class: 'upper-bg', fill: '#000', stroke: '#000', d: 'M0 34v-34h128v34' }),
+        elSvg('text', { class: 'upper-text', x: 63, y: 18, 'font-size': 14, 'font-weight': 'bold', 'dominant-baseline': 'middle', 'text-anchor': 'middle' }),
+        elSvg('path', { class: 'lower-bg', fill: '#000', stroke: '#000', d: 'M0 33v33h128v-33z' }),
+        elSvg('text', { class: 'lower-text', x: 63, y: 52, 'font-size': 14, 'font-weight': 'bold', 'dominant-baseline': 'middle', 'text-anchor': 'middle' }),
+    ];
+}
+
+function highlightElements(x, y) {
+    const g = elSvg('g', { class: 'highlight' });
+    g.appendChild(elSvg('image', { href: HIGHLIGHT_SRC, x, y, width: 160, height: 160 }));
+    return g;
+}
+
+function buildDevice() {
+    const svg = elSvg('svg', { xmlns: SVG_NS, viewBox: '0 0 2002 581', 'font-size': 12, 'stroke-width': 1, 'font-weight': 'bold' });
+    svg.appendChild(elSvg('rect', { class: 'device-bounds', x: 0.5, y: 0.5, width: 2000, height: 579, stroke: 'none' }));
+
+    const main = elSvg('g', { id: 'display_main', class: 'display', transform: 'translate(168, 112)' });
+    for (const n of screenElements()) main.appendChild(n);
+    svg.appendChild(main);
+
+    const panel = elSvg('g', { id: 'control_panel', transform: 'translate(82, 212)' });
+    for (const [id, x, y] of PANEL_BUTTONS) {
+        const g = elSvg('g', { id, class: 'button', 'pointer-events': 'all' });
+        g.appendChild(elSvg('rect', { width: 100, height: 100, x, y, fill: 'none', stroke: 'none', rx: 11.5, ry: 11.5 }));
+        panel.appendChild(g);
+    }
+    svg.appendChild(panel);
+
+    const encoders = elSvg('g', { id: 'encoders', transform: 'translate(262, 157)' });
+    for (let i = 0; i < 8; i++) {
+        const enc = elSvg('g', { id: `encoder_${i}`, class: 'encoder', stroke: 'none', transform: `translate(${ENCODER_X[i]}, 0)` });
+        const knob = elSvg('g', { class: 'knob', transform: 'rotate(-135, 0, 0)', 'pointer-events': 'all' });
+        knob.appendChild(elSvg('circle', { cx: 0, cy: 0, r: 69, fill: 'none' }));
+        enc.appendChild(knob);
+        enc.appendChild(highlightElements(-80, -80));
+        encoders.appendChild(enc);
+    }
+    svg.appendChild(encoders);
+
+    const displays = elSvg('g', { id: 'displays', transform: 'translate(250, 273)' });
+    for (let i = 0; i < 8; i++) {
+        const disp = elSvg('g', { id: `display_${i}`, class: 'display', transform: `translate(${DISPLAY_X[i]}, 0)` });
+        for (const n of screenElements()) disp.appendChild(n);
+        displays.appendChild(disp);
+    }
+    svg.appendChild(displays);
+
+    const switches = elSvg('g', { id: 'switches', transform: 'translate(483, 410)' });
+    for (let i = 0; i < 8; i++) {
+        const sw = elSvg('g', { id: `switch_${i}`, transform: `translate(${SWITCH_X[i]}, 0)` });
+        const btn = elSvg('g', { class: 'button', 'pointer-events': 'all' });
+        btn.appendChild(elSvg('rect', { width: 100, height: 100, fill: 'none', stroke: 'none', rx: 11.5, ry: 11.5 }));
+        const label = elSvg('text', { x: 50, y: 79, 'text-anchor': 'middle', fill: '#fff', 'font-size': 44 });
+        label.appendChild(document.createTextNode('32'));
+        btn.appendChild(label);
+        sw.appendChild(btn);
+        sw.appendChild(highlightElements(-28.5, -30.5));
+        switches.appendChild(sw);
+    }
+    svg.appendChild(switches);
+
+    $('device').appendChild(svg);
+}
+
+//
 // Status / tabs
 //
 
@@ -146,11 +237,15 @@ function renderTabs() {
 
 function setTab(tab) {
     state.tab = tab;
-    for (const name of ['midi', 'plugin', 'mix'])
-        $('panel-' + name).classList.toggle('active', name === tab);
+    renderActions();
     renderTabs();
     if (tab === 'plugin' && state.plugin.hash && !state.plugin.knob.some((c) => c))
         loadPluginConfigs();
+}
+
+function renderActions() {
+    for (const name of ['midi', 'plugin', 'mix'])
+        $('actions-' + name).style.display = state.tab === name ? '' : 'none';
 }
 
 //
@@ -159,26 +254,6 @@ function setTab(tab) {
 
 function renderMidi() {
     $('midi-setup-name').textContent = state.midi.setupName || '(unnamed setup)';
-    const container = $('midi-controls');
-    container.replaceChildren();
-    for (let i = 0; i < MIDI_CONTROL_COUNT; i++) {
-        const k = state.midi.knob[i];
-        const b = state.midi.button[i];
-        const hasConfig = (k && !k.unconfigured) || (b && !b.unconfigured);
-        const selected = state.selected && state.selected.scope === 'midi' && state.selected.index === i;
-        const row = el('div', { class: `card row${selected ? ' selected' : ''}${hasConfig ? '' : ' unconfigured'}` },
-            el('span', { class: 'idx' }, String(i)),
-            el('span', { class: `name${(k && !k.unconfigured && k.controlName) ? '' : ' empty'}` },
-                (k && !k.unconfigured && k.controlName) || (b && !b.unconfigured && b.controlName) || 'unconfigured'),
-            k && !k.unconfigured ? el('span', { class: 'badge knob' }, 'knob') : null,
-            b && !b.unconfigured ? el('span', { class: 'badge button' }, 'button') : null,
-            hasConfig ? el('span', { class: 'badge configured' }, 'configured') : null,
-            el('button', { onclick: (e) => { e.stopPropagation(); selectControl('midi', 'knob', i); } }, 'Knob'),
-            el('button', { onclick: (e) => { e.stopPropagation(); selectControl('midi', 'button', i); } }, 'Button'),
-        );
-        row.addEventListener('click', () => selectControl('midi', k && !k.unconfigured ? 'knob' : 'button', i));
-        container.appendChild(row);
-    }
 }
 
 //
@@ -188,30 +263,6 @@ function renderMidi() {
 function renderPlugin() {
     $('plugin-name').textContent =
         state.plugin.name && state.plugin.hash ? `${state.plugin.name}  [${hex(state.plugin.hash)}]` : 'no plugin loaded';
-    const container = $('plugin-controls');
-    container.replaceChildren();
-    const noPlugin = !state.plugin.hash;
-    if (noPlugin) {
-        container.appendChild(el('div', { class: 'card muted' }, 'Load a plugin (Add / ⏮ / ⏭) to view its control mapping.'));
-        return;
-    }
-    for (let i = 0; i < PLUGIN_CONTROL_COUNT; i++) {
-        const k = state.plugin.knob[i];
-        const b = state.plugin.button[i];
-        const hasConfig = (k && !k.unconfigured) || (b && !b.unconfigured);
-        const selected = state.selected && state.selected.scope === 'plugin' && state.selected.index === i;
-        const row = el('div', { class: `card row${selected ? ' selected' : ''}${hasConfig ? '' : ' unconfigured'}` },
-            el('span', { class: 'idx' }, String(i)),
-            el('span', { class: `name${(k && !k.unconfigured && k.controlName) || (b && !b.unconfigured && b.controlName) ? '' : ' empty'}` },
-                (k && !k.unconfigured && k.controlName) || (b && !b.unconfigured && b.controlName) || 'unmapped'),
-            k && !k.unconfigured ? el('span', { class: 'badge knob' }, `param ${k.mappedParam}`) : null,
-            b && !b.unconfigured ? el('span', { class: 'badge button' }, `param ${b.mappedParam}`) : null,
-            el('button', { onclick: (e) => { e.stopPropagation(); selectControl('plugin', 'knob', i); } }, 'Knob'),
-            el('button', { onclick: (e) => { e.stopPropagation(); selectControl('plugin', 'button', i); } }, 'Button'),
-        );
-        row.addEventListener('click', () => selectControl('plugin', 'knob', i));
-        container.appendChild(row);
-    }
 }
 
 //
@@ -545,6 +596,8 @@ function init() {
         $('status-text').textContent = 'Backend unavailable';
         return;
     }
+
+    buildDevice();
 
     api.on('log', (line) => logLine(line));
     api.on('connected', onConnected);
