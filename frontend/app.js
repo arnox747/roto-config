@@ -620,6 +620,14 @@ function init() {
         await loadPluginInfo();
     });
 
+    // Maintenance
+    $('factory-reset').addEventListener('click', async () => {
+        if (!confirm('Factory reset the Roto Control? This erases all setups, plugins and control configs.')) return;
+        await call(api.factoryReset);
+        toast('Factory reset sent');
+        await loadMidi();
+    });
+
     setTab('midi');
     api.onFrontendReady();
 }

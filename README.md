@@ -1,0 +1,90 @@
+# roto-config
+
+A companion app for the **Roto Control** — a clean re-implementation of the
+shipped **ROTO-SETUP** application: same device protocol, same firmware
+flash flow, same feature set, own code.
+
+## Relationship to ROTO-SETUP
+
+`/Applications/ROTO-SETUP.app` is `UNLICENSED`; this project does **not**
+copy its source. Instead it re-implements the observable behavior:
+
+- identical USB/serial device management (VID `0x2E8A`, normal PID `0xF010`,
+  pico-boot PID `0x0003`, baud 115200),
+- identical request/response protocol (frame layout and every command byte
+  layout match the shipped app's, since the device firmware expects them),
+- the same firmware-update flow: on connect the app checks the device
+  firmware version, and if it differs from the bundled firmware it offers to
+  flash it (declining quits the app),
+- the same bundled vendor firmware:
+  `roto_control_rp2040_v3.2.0_dcf8018.uf2` (the device only works with this
+  firmware version — this is the only way to get identical device behavior
+  without rewriting RP2040 firmware).
+
+The UI is functionally equivalent, not pixel-identical.
+
+## Requirements
+
+- macOS
+- Node.js 20+ (Node 26 npm blocks native postinstall scripts by default —
+  the approved scripts are recorded in `package.json` `allowScripts`)
+
+## Run
+
+```sh
+npm install        # builds serialport/usb natives, downloads Electron
+npm test           # node --test suite (protocol, device, flash, connection mgmt)
+npx electron .     # launch the app
+```
+
+With no device connected the app opens normally, shows
+"No Roto device connected", and stays idle.
+
+> **macOS Gatekeeper note:** a freshly downloaded Electron in
+> `node_modules` may be blocked or trashed by XProtect on some managed
+> machines. If `npx electron .` dies with SIGKILL, check the console for a
+> Gatekeeper/XProtect prompt and allow the binary (or install on a
+> non-managed machine).
+
+## Project layout
+
+```
+backend/
+  main.mjs              Electron app: windows, IPC channel registration, dialogs
+  ipc-to-frontend.mjs   main → renderer bridge (events, log channel)
+  connection-manager.mjs USB attach/detach watching, port polling, connect,
+                        version check, firmware-update prompt flow
+  device.mjs            serial port framing state machine, request queue,
+                        all device request wrappers
+  protocol.mjs          protocol constants + request encoders + response handlers
+  firmware-manager.mjs  bundled-firmware manifest, upgrade intents, flash orchestration
+  picoboot.mjs          RP2040 pico-boot USB flasher (32-byte bulk command protocol)
+  uf2.mjs               UF2 firmware file parser
+  util.mjs              byte/string helpers
+frontend/
+  index.html            main window (MIDI / PLUGIN / MIX tabs, log panel)
+  app.js                renderer logic (no framework; talks to main via `window.backend`)
+  style.css
+  ipc-to-backend.js     preload bridge (context isolation)
+  dialog-text-input.html / dialog-color-picker.html / dialog-note-picker.html
+firmware/
+  manifest.json         { file, version, commitHash } — what the device must run
+  roto_control_rp2040_v3.2.0_dcf8018.uf2
+test/                   node:test suites (no hardware needed)
+docs/
+  smoke-checklist.md    real-device verification steps
+  superpowers/specs/    design spec
+  superpowers/plans/    implementation plan
+```
+
+## Design notes
+
+- **Clean-room, TDD per task.** Each protocol command, the framing state
+  machine, the UF2 parser, the pico-boot flasher and the connection manager
+  were written test-first against fixed byte fixtures.
+- **Injectable dependencies.** `connection-manager.init()` takes `usb`,
+  `ports`, `PortClass`, `prompts` and `events` — the whole device lifecycle
+  is testable without hardware.
+- **macOS only (v1).** The Windows Mass-Storage flash path, the debug
+  console port, and the DAW-side (Ableton/Bitwig) scripts are out of scope.
+- Full design: `docs/superpowers/specs/2026-11-22-roto-config-design.md`.
