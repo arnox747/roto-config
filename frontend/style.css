@@ -117,6 +117,9 @@ body {
 #device .highlight { display: none; }
 #device .selected .highlight { display: block; }
 #device text { pointer-events: none; }
+#device .swap-path { stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+#device .swap-arrow { cursor: pointer; }
+#device .swap-arrow:hover .swap-path { stroke: #4f8cff; }
 #device #encoders .encoder,
 #device #displays .display,
 #device #switches .button { cursor: pointer; }

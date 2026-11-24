@@ -386,3 +386,54 @@ test('color scheme swatch sits by the name field and opens the picker', async ()
     await shim.tick();
     assert.equal(swatch.dataset.value, '5', 'picker result applied to swatch');
 });
+
+test('swap arrows: chevrons above the selected knob, bounded to the page', async () => {
+    const shim = await connectedPlugin();
+    const d = dev(shim);
+    const visible = (n) => n.getAttribute('visibility') === 'visible';
+    assert.ok(!d.querySelectorAll('.swap-arrow').some(visible), 'no visible arrows before selection');
+    d.querySelector('#encoder_0 .knob').dispatch('click');
+    const a0 = d.querySelectorAll('#encoder_0 .swap-arrow');
+    assert.equal(a0.length, 2, 'knob arrows on the selected knob only');
+    assert.equal(a0[0].getAttribute('visibility'), 'hidden', 'no left swap at position 1');
+    assert.equal(a0[1].getAttribute('visibility'), 'visible', 'right swap at position 1');
+    assert.ok(!d.querySelectorAll('#encoder_1 .swap-arrow, #switch_0 .swap-arrow').some(visible), 'arrows on other cells stay hidden');
+    d.querySelector('#encoder_7 .knob').dispatch('click');
+    const a7 = d.querySelectorAll('#encoder_7 .swap-arrow');
+    assert.equal(a7[0].getAttribute('visibility'), 'visible', 'left swap at position 8');
+    assert.equal(a7[1].getAttribute('visibility'), 'hidden', 'no right swap at position 8');
+});
+
+test('swapping a knob writes both neighbor slots', async () => {
+    const shim = await connectedPlugin();
+    const d = dev(shim);
+    d.querySelector('#encoder_2 .knob').dispatch('click');
+    d.querySelectorAll('#encoder_2 .swap-arrow')[1].dispatch('click'); // swap right
+    await shim.tick();
+    const sets = shim.calls.filter((c) => c[0] === 'pluginSetKnobConfig');
+    assert.ok(sets.find((c) => c[2] === 2), 'slot 2 written');
+    assert.ok(sets.find((c) => c[2] === 3), 'slot 3 written');
+    assert.ok(!shim.calls.find((c) => c[0] === 'pluginClearKnobConfig'), 'no clears when both configured');
+});
+
+test('swapping a configured knob into an empty slot moves the config', async () => {
+    const shim = await connectedMidi();
+    const d = dev(shim);
+    d.querySelector('#encoder_0 .knob').dispatch('click'); // slot 0 configured, slot 1 empty
+    d.querySelectorAll('#encoder_0 .swap-arrow')[1].dispatch('click');
+    await shim.tick();
+    assert.ok(shim.calls.find((c) => c[0] === 'midiSetKnobConfig' && c[2] === 1), 'neighbor receives the config');
+    assert.ok(shim.calls.find((c) => c[0] === 'midiClearKnobConfig' && c[2] === 0), 'origin slot cleared');
+});
+
+test('swap arrows below the selected switch swap button configs', async () => {
+    const shim = await connectedPlugin();
+    const d = dev(shim);
+    d.querySelector('#switch_3 .button').dispatch('click');
+    const a = d.querySelectorAll('#switch_3 .swap-arrow');
+    assert.equal(a.length, 2);
+    assert.equal(a[0].getAttribute('visibility'), 'visible', 'left swap on position 4');
+    a[0].dispatch('click'); // swap left with empty slot
+    await shim.tick();
+    assert.ok(!shim.calls.find((c) => c[0] === 'pluginSetButtonConfig'), 'nothing to move: both slots empty');
+});

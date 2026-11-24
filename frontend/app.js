@@ -136,6 +136,23 @@ function highlightElements(x, y) {
     return g;
 }
 
+// Swap arrows: left/right chevrons that swap this control's config with its
+// page neighbor. Rendered above the knob / below the switch, shown only when
+// the control is selected and the neighbor exists within the page.
+function swapArrows(kind, i, x, y) {
+    const g = elSvg('g', { class: 'swap-arrows', transform: `translate(${x}, ${y})` });
+    const make = (dx, dir) => {
+        const a = elSvg('g', { class: 'swap-arrow', transform: `translate(${dx}, 0)`, visibility: 'hidden', 'pointer-events': 'none' });
+        a.appendChild(elSvg('rect', { x: -13, y: -13, width: 26, height: 26, fill: 'none', stroke: 'none' }));
+        a.appendChild(elSvg('path', { class: 'swap-path', d: dir === 'left' ? 'M5 -8 L-5 0 L5 8' : 'M-5 -8 L5 0 L-5 8', fill: 'none' }));
+        a.addEventListener('click', () => void swapControls(kind, i, i + (dir === 'left' ? -1 : 1)));
+        return a;
+    };
+    g.appendChild(make(-24, 'left'));
+    g.appendChild(make(24, 'right'));
+    return g;
+}
+
 function buildDevice() {
     const svg = elSvg('svg', { xmlns: SVG_NS, viewBox: '0 0 2002 581', 'font-size': 12, 'stroke-width': 1, 'font-weight': 'bold' });
     svg.appendChild(elSvg('rect', { class: 'device-bounds', x: 0.5, y: 0.5, width: 2000, height: 579, fill: 'none', stroke: 'none' }));
@@ -161,6 +178,7 @@ function buildDevice() {
         knob.addEventListener('click', () => selectDeviceControl('knob', i));
         enc.appendChild(knob);
         enc.appendChild(highlightElements(-80, -80));
+        deviceRefs.encSwap[i] = enc.appendChild(swapArrows('knob', i, 0, -112));
         encoders.appendChild(enc);
         deviceRefs.encoders[i] = enc;
     }
@@ -186,6 +204,7 @@ function buildDevice() {
         btn.appendChild(label);
         sw.appendChild(btn);
         sw.appendChild(highlightElements(-28.5, -30.5));
+        deviceRefs.swSwap[i] = sw.appendChild(swapArrows('button', i, 50, 148));
         switches.appendChild(sw);
         deviceRefs.switches[i] = sw;
     }
@@ -195,7 +214,7 @@ function buildDevice() {
 }
 
 // buildDevice() stashes node references here so rendering avoids lookups.
-const deviceRefs = { main: null, encoders: [], displays: [], switches: [] };
+const deviceRefs = { main: null, encoders: [], displays: [], switches: [], encSwap: [], swSwap: [] };
 
 function paintScreen(screen, upper, lower) {
     screen.querySelector('.upper-bg').setAttribute('fill', upper.scheme.bgColor);
@@ -574,11 +593,61 @@ function selectDeviceControl(kind, i) {
     for (const sw of deviceRefs.switches) sw.classList.remove('selected');
     (kind === 'knob' ? deviceRefs.encoders[i] : deviceRefs.switches[i]).classList.add('selected');
     selectControl(state.tab, kind, state.page * 8 + i);
+    updateSwapArrows();
 }
 
 function clearDeviceSelection() {
     for (const enc of deviceRefs.encoders) enc.classList.remove('selected');
     for (const sw of deviceRefs.switches) sw.classList.remove('selected');
+    updateSwapArrows();
+}
+
+// Show the swap chevrons for the selected control, one side per existing
+// in-page neighbor (no swapping across page boundaries).
+function updateSwapArrows() {
+    const sel = state.selected;
+    const setSide = (a, on) => {
+        a.setAttribute('visibility', on ? 'visible' : 'hidden');
+        a.setAttribute('pointer-events', on ? 'all' : 'none');
+    };
+    for (let i = 0; i < 8; i++) {
+        const idx = state.page * 8 + i;
+        setSide(deviceRefs.encSwap[i].children[0], sel && sel.kind === 'knob' && sel.index === idx && i > 0);
+        setSide(deviceRefs.encSwap[i].children[1], sel && sel.kind === 'knob' && sel.index === idx && i < 7);
+        setSide(deviceRefs.swSwap[i].children[0], sel && sel.kind === 'button' && sel.index === idx && i > 0);
+        setSide(deviceRefs.swSwap[i].children[1], sel && sel.kind === 'button' && sel.index === idx && i < 7);
+    }
+}
+
+// Swap the configs of two adjacent in-page controls (whole-config swap:
+// configured+configured → write both; configured+empty → move; empty+empty → nothing).
+async function swapControls(kind, a, b) {
+    if (!state.connected || a < 0 || b < 0 || a > 7 || b > 7 || a === b) return;
+    const scope = state.tab;
+    const store = scope === 'midi' ? state.midi : state.plugin;
+    const isMidi = scope === 'midi';
+    const set = isMidi ? (kind === 'knob' ? api.midiSetKnobConfig : api.midiSetButtonConfig)
+        : (kind === 'knob' ? api.pluginSetKnobConfig : api.pluginSetButtonConfig);
+    const clear = isMidi ? (kind === 'knob' ? api.midiClearKnobConfig : api.midiClearButtonConfig)
+        : (kind === 'knob' ? api.pluginClearKnobConfig : api.pluginClearButtonConfig);
+    const ctx = isMidi ? state.midi.setupIndex : state.plugin.hash;
+    const arr = store[kind];
+    const cfg = (c) => c && !c.unconfigured ? c : null;
+    const A = cfg(arr[a]), B = cfg(arr[b]);
+    if (A && B) {
+        await call(set, ctx, a, B);
+        await call(set, ctx, b, A);
+    } else if (A) {
+        await call(set, ctx, b, A);
+        await call(clear, ctx, a);
+    } else if (B) {
+        await call(set, ctx, a, B);
+        await call(clear, ctx, b);
+    }
+    const tmp = arr[a]; arr[a] = arr[b]; arr[b] = tmp; // in-memory swap; reload below is authoritative
+    toast('Swapped');
+    await reloadConfigs(scope);
+    renderConfig(); // keep the open panel in sync with the swapped-in config
 }
 
 async function saveConfig(sel, configOut) {
