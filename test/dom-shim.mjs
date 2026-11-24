@@ -182,6 +182,7 @@ export function createShim() {
         createElementNS: (ns, tag) => new FakeEl(tag),
         createTextNode: (t) => { const n = new FakeEl('#text'); n._text = String(t); return n; },
     };
+    document.body = new FakeEl('body');
     const window = { backend };
 
     let state = null;

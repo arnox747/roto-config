@@ -85,6 +85,25 @@ function toast(message, cls) {
     setTimeout(() => t.remove(), 4000);
 }
 
+// Small modal: fixed message with an OK button, or an auto-closing progress bar.
+function showModal({ title, message = null, progress = null, onOk = null }) {
+    const bar = progress !== null
+        ? el('div', { class: 'progress-track' }, el('div', { class: 'progress-bar' }))
+        : null;
+    const ok = onOk ? el('button', { class: 'modal-ok' }, 'OK') : null;
+    const overlay = el('div', { class: 'modal-overlay' },
+        el('div', { class: 'modal-card' },
+            el('div', { class: 'modal-title' }, title),
+            message ? el('div', { class: 'modal-message' }, message) : null,
+            bar, ok));
+    document.body.appendChild(overlay);
+    if (ok) ok.addEventListener('click', () => overlay.remove());
+    return {
+        setProgress(p) { if (bar) bar.children[0].style.width = Math.round(p * 100) + '%'; },
+        close() { overlay.remove(); },
+    };
+}
+
 async function call(fn, ...args) {
     // Every device call goes through here: toast + log on failure.
     try {
@@ -952,25 +971,39 @@ function init() {
             return;
         }
         if (profile.hash !== hex(state.plugin.hash)) {
-            toast(`Profile is for a different plugin (${profile.hash})`, 'err');
+            showModal({
+                title: 'Plugin mismatch',
+                message: `This profile was saved for “${profile.name || profile.hash}”. A profile must match the plugin currently loaded in the DAW — load that plugin, then try again.`,
+                onOk: () => {},
+            });
             return;
         }
         if (!confirm(`Overwrite the current plugin's configuration with "${profile.name || opened.filePath}"?`)) return;
         // Replace: clear configured slots the file doesn't cover, then write the file's entries.
-        const knobIdx = new Set(profile.knobs.map((k) => k.controlIndex));
-        const buttonIdx = new Set(profile.buttons.map((b) => b.controlIndex));
-        for (let i = 0; i < PLUGIN_CONTROL_COUNT; i++) {
-            const k = state.plugin.knob[i];
-            if (k && !k.unconfigured && !knobIdx.has(i)) await call(api.pluginClearKnobConfig, state.plugin.hash, i);
-            const b = state.plugin.button[i];
-            if (b && !b.unconfigured && !buttonIdx.has(i)) await call(api.pluginClearButtonConfig, state.plugin.hash, i);
-        }
         const loadable = (e) => e && Number.isInteger(e.controlIndex) && e.controlIndex >= 0 && e.controlIndex < PLUGIN_CONTROL_COUNT && typeof e.paramHash === 'string' && Array.isArray(e.stepNames);
         const withBytes = (e) => ({ ...e, paramHash: hexToBytes(e.paramHash), stepNames: [...e.stepNames, ...Array(16 - e.stepNames.length).fill('')] });
-        for (const k of profile.knobs)
-            if (loadable(k)) await call(api.pluginSetKnobConfig, state.plugin.hash, k.controlIndex, withBytes(k));
-        for (const b of profile.buttons)
-            if (loadable(b)) await call(api.pluginSetButtonConfig, state.plugin.hash, b.controlIndex, withBytes(b));
+        const knobs = profile.knobs.filter(loadable);
+        const buttons = profile.buttons.filter(loadable);
+        const ops = [];
+        const knobIdx = new Set(knobs.map((k) => k.controlIndex));
+        const buttonIdx = new Set(buttons.map((b) => b.controlIndex));
+        for (let i = 0; i < PLUGIN_CONTROL_COUNT; i++) {
+            const k = state.plugin.knob[i];
+            if (k && !k.unconfigured && !knobIdx.has(i)) ops.push(() => call(api.pluginClearKnobConfig, state.plugin.hash, i));
+            const b = state.plugin.button[i];
+            if (b && !b.unconfigured && !buttonIdx.has(i)) ops.push(() => call(api.pluginClearButtonConfig, state.plugin.hash, i));
+        }
+        for (const k of knobs) ops.push(() => call(api.pluginSetKnobConfig, state.plugin.hash, k.controlIndex, withBytes(k)));
+        for (const b of buttons) ops.push(() => call(api.pluginSetButtonConfig, state.plugin.hash, b.controlIndex, withBytes(b)));
+        if (!ops.length) { toast('Profile has no controls to load'); return; }
+        const modal = showModal({ title: `Loading “${profile.name || opened.filePath}”…`, progress: 0 });
+        try {
+            for (let i = 0; i < ops.length; i++) {
+                await ops[i]();
+                modal.setProgress((i + 1) / ops.length);
+            }
+        } catch { modal.close(); return; } // call() already toasted the failure
+        modal.close();
         toast('Profile loaded');
         await reloadConfigs('plugin');
     });

@@ -494,6 +494,7 @@ test('loading a plugin profile replaces the current plugin configuration', async
     assert.ok(!clearedK.find((c) => c[2] === 3), 'knob 3 not cleared (file covers it)');
     assert.equal(shim.calls.filter((c) => c[0] === 'pluginClearButtonConfig').length, 0, 'unconfigured buttons have nothing to clear');
     assert.ok(shim.calls.filter((c) => c[0] === 'pluginGetKnobConfig').length > 64, 'configs reloaded after import');
+    assert.equal(shim.document.body.children.length, 0, 'progress modal closed after load');
 });
 
 test('loading a profile for a different plugin is rejected', async () => {
@@ -507,6 +508,12 @@ test('loading a profile for a different plugin is rejected', async () => {
     await shim.tick();
     assert.ok(!shim.calls.find((c) => c[0] === 'pluginSetKnobConfig'), 'no writes for a mismatched hash');
     assert.ok(!shim.calls.find((c) => c[0] === 'pluginClearKnobConfig'), 'no clears for a mismatched hash');
+    const overlay = shim.document.body.querySelector('.modal-overlay');
+    assert.ok(overlay, 'mismatch modal shown');
+    assert.match(overlay.querySelector('.modal-title').textContent, /Plugin mismatch/);
+    assert.match(overlay.querySelector('.modal-message').textContent, /must match the plugin currently loaded/);
+    overlay.querySelector('.modal-ok').dispatch('click');
+    assert.equal(shim.document.body.children.length, 0, 'modal closes on OK');
 
     shim.profiles.push({ filePath: 'bad.json', text: '{not json' });
     shim.byId['profile-load'].dispatch('click');
