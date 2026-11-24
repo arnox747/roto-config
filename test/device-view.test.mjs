@@ -497,7 +497,7 @@ test('loading a plugin profile replaces the current plugin configuration', async
     assert.equal(shim.document.body.children.length, 0, 'progress modal closed after load');
 });
 
-test('loading a profile for a different plugin is rejected', async () => {
+test('mismatched plugin profile offers cancel or overwrite', async () => {
     const shim = await connectedPlugin();
     shim.profiles.push({ filePath: 'other.json', text: JSON.stringify({
         version: 1, type: 'PLUGIN', name: 'Other', hash: 'ffffffffffffffff',
@@ -511,12 +511,41 @@ test('loading a profile for a different plugin is rejected', async () => {
     const overlay = shim.document.body.querySelector('.modal-overlay');
     assert.ok(overlay, 'mismatch modal shown');
     assert.match(overlay.querySelector('.modal-title').textContent, /Plugin mismatch/);
-    assert.match(overlay.querySelector('.modal-message').textContent, /must match the plugin currently loaded/);
-    overlay.querySelector('.modal-ok').dispatch('click');
-    assert.equal(shim.document.body.children.length, 0, 'modal closes on OK');
+    assert.match(overlay.querySelector('.modal-message').textContent, /not the current plugin/);
 
-    shim.profiles.push({ filePath: 'bad.json', text: '{not json' });
+    // Cancel: no device writes.
+    const btns = overlay.querySelectorAll('.modal-btn');
+    assert.deepEqual(btns.map((b) => b.textContent), ['Cancel', 'Overwrite'], 'cancel + overwrite options');
+    btns[0].dispatch('click');
+    await shim.tick();
+    assert.equal(shim.document.body.children.length, 0, 'modal closes on Cancel');
+    assert.ok(!shim.calls.find((c) => c[0] === 'pluginAddPlugin'), 'Cancel writes nothing');
+
+    // Overwrite: installs the profile under the FILE's hash.
+    shim.profiles.push({ filePath: 'other.json', text: JSON.stringify({
+        version: 1, type: 'PLUGIN', name: 'Other', hash: 'ffffffffffffffff',
+        knobs: [{ controlIndex: 0, mappedParam: 1, paramHash: '0000000000000000', controlName: 'X', stepNames: [] }],
+        buttons: [],
+    }) });
     shim.byId['profile-load'].dispatch('click');
     await shim.tick();
-    assert.ok(!shim.calls.find((c) => c[0] === 'pluginSetKnobConfig'), 'invalid JSON rejected');
+    const overlay2 = shim.document.body.querySelector('.modal-overlay');
+    overlay2.querySelectorAll('.modal-btn')[1].dispatch('click');
+    await shim.tick();
+    const target = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+    const add = shim.calls.find((c) => c[0] === 'pluginAddPlugin');
+    assert.deepEqual(add[1], target, 'plugin registered under the file hash');
+    assert.equal(add[2], 'Other', 'file name used');
+    const setK = shim.calls.find((c) => c[0] === 'pluginSetKnobConfig');
+    assert.ok(setK, 'profile knob written');
+    assert.deepEqual(setK[1], target, 'written to the file hash, not the current plugin');
+    assert.equal(setK[2], 0);
+    assert.ok(!shim.calls.find((c) => c[0] === 'pluginClearPlugin'), 'unconfigured slot needs no clear');
+    assert.equal(shim.document.body.children.length, 0, 'progress modal closed');
+
+    shim.profiles.push({ filePath: 'bad.json', text: '{not json' });
+    const before = shim.calls.length;
+    shim.byId['profile-load'].dispatch('click');
+    await shim.tick();
+    assert.ok(!shim.calls.slice(before).find((c) => c[0] === 'pluginSetKnobConfig'), 'invalid JSON rejected');
 });

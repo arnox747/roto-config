@@ -28,6 +28,7 @@ const backend = {
     midiClearKnobConfig: push('midiClearKnobConfig'),
     midiClearButtonConfig: push('midiClearButtonConfig'),
     pluginGetCurrentPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
+    pluginGetPlugin: ok({ unconfigured: true }),
     pluginGetFirstPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
     pluginGetNextPlugin: ok({ pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Other', pluginType: 0 }),
     pluginGetKnobConfig: async (h, ci) => { calls.push(['pluginGetKnobConfig', h, ci]); return { type: 'PLUGIN', pluginHash: h, controlIndex: ci, controlMode: 0, mappedParam: 4, paramHash: [1, 1, 1, 1, 1, 1, 1, 1], macroParam: false, minValue: 0, maxValue: 16383, controlName: 'Mix', colorScheme: 56, hapticMode: 0, hapticIndent1: 255, hapticIndent2: 255, hapticSteps: 0, stepNames: Array(16).fill('') }; },

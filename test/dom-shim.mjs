@@ -139,6 +139,7 @@ function makeBackend(calls, listeners, profiles) {
         midiClearKnobConfig: push('midiClearKnobConfig'),
         midiClearButtonConfig: push('midiClearButtonConfig'),
         pluginGetCurrentPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
+        pluginGetPlugin: ok({ unconfigured: true }),
         pluginGetFirstPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
         pluginGetNextPlugin: ok({ pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Other', pluginType: 0 }),
         pluginGetKnobConfig: async (h, ci) => { calls.push(['pluginGetKnobConfig', h, ci]); return pluginKnob(h, ci); },

@@ -253,4 +253,6 @@ button.danger:hover:not(:disabled) { border-color: var(--err); color: var(--err)
     transition: width 0.1s ease;
 }
 
-.modal-ok { margin-top: 4px; }
+.modal-actions { display: flex; gap: 8px; margin-top: 4px; }
+
+.modal-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
