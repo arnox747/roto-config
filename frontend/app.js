@@ -6,6 +6,7 @@
 const api = window.backend || null;
 // Slot counts per mode, from the shipped app's device constants.
 const MIDI_CONTROL_COUNT = 32;   // totalMidiKnobCount / totalMidiButtonCount
+const MIDI_SETUP_COUNT = 32;     // totalMidiSetupCount
 const PLUGIN_CONTROL_COUNT = 64; // totalPluginKnobCount / totalPluginButtonCount
 const NAME_LENGTH = 13;
 const STEP_COUNT = 16;
@@ -41,6 +42,7 @@ const state = {
     tab: 'midi',
     page: 0, // visible page; phase 1 renders page 0 only (slots 0-7)
     midi: { setupIndex: 0, setupName: '', knob: [], button: [] },
+    midiSetups: [], // every MIDI setup on the device (enumerated)
     plugin: { hash: null, name: '', type: null, knob: [], button: [] },
     selected: null, // { scope: 'midi'|'plugin', kind: 'knob'|'button', index }
     pluginList: [], // every plugin stored on the device (enumerated)
@@ -364,6 +366,7 @@ function setTab(tab) {
         if (state.plugin.hash && !state.plugin.knob.some((c) => c))
             loadPluginConfigs();
     }
+    if (state.listOpen) refreshList(); // the pane lists what the tab edits
 }
 
 function renderActions() {
@@ -416,28 +419,59 @@ async function enumeratePlugins() {
     return list;
 }
 
+// The pane lists what the active tab edits: plugins in the PLUGIN tab,
+// MIDI setups in the MIDI tab. MIX keeps the last content (nothing to list).
+function refreshList() {
+    if (state.tab !== 'midi' && state.tab !== 'plugin') return;
+    void (state.tab === 'midi' ? enumerateMidiSetups() : enumeratePlugins())
+        .then(renderList)
+        .catch(() => {});
+}
+
 function setListOpen(open) {
     state.listOpen = open;
     $('plugin-list').style.display = open ? '' : 'none';
-    if (open) void enumeratePlugins().then(renderPluginList).catch(() => {});
+    if (open) refreshList();
 }
 
-function renderPluginList() {
+async function enumerateMidiSetups() {
+    // No first/next iteration for setups (unlike plugins) — the device has a
+    // fixed set of 32 slots, so read each one by index.
+    const list = [];
+    for (let i = 0; i < MIDI_SETUP_COUNT; i++)
+        list.push(await call(api.midiGetSetup, i));
+    state.midiSetups = list;
+    return list;
+}
+
+function renderList() {
     const pane = $('plugin-list');
     pane.replaceChildren();
+    const midi = state.tab === 'midi';
+    const items = midi ? state.midiSetups : state.pluginList;
     pane.appendChild(el('div', { class: 'pl-header' },
-        el('span', null, `PLUGINS (${state.pluginList.length})`),
-        el('button', { class: 'pl-close', title: 'Close plugin list' }, '×')));
-    if (!state.pluginList.length)
-        pane.appendChild(el('div', { class: 'pl-empty muted' }, 'No plugins stored on the device.'));
-    for (const p of state.pluginList) {
-        const isDawCurrent = state.dawPluginHash && hex(p.pluginHash) === hex(state.dawPluginHash);
-        const isTarget = state.plugin.hash && hex(p.pluginHash) === hex(state.plugin.hash);
-        const entry = el('div', { class: 'pl-entry' + (isTarget ? ' selected' : '') },
-            el('div', { class: 'pl-name' }, p.pluginName || hex(p.pluginHash),
-                isDawCurrent ? el('span', { class: 'pl-badge' }, 'current') : null),
-            el('div', { class: 'pl-hash' }, hex(p.pluginHash)));
-        entry.addEventListener('click', () => void selectListedPlugin(p));
+        el('span', null, midi ? `MIDI SETUPS (${items.length})` : `PLUGINS (${items.length})`),
+        el('button', { class: 'pl-close', title: 'Close list' }, '×')));
+    if (!items.length)
+        pane.appendChild(el('div', { class: 'pl-empty muted' }, midi ? 'No MIDI setups on the device.' : 'No plugins stored on the device.'));
+    for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        // MIDI: one target (state.midi.setupIndex) — it is both the editor
+        // target and the device's current setup. Plugins: the editor target
+        // (highlight) may differ from the DAW-current one (badge).
+        const isTarget = midi
+            ? it.setupIndex === state.midi.setupIndex
+            : state.plugin.hash && hex(it.pluginHash) === hex(state.plugin.hash);
+        const isDawCurrent = !midi && state.dawPluginHash && hex(it.pluginHash) === hex(state.dawPluginHash);
+        const body = el('div', { class: 'pl-body' },
+            el('div', { class: 'pl-name' },
+                midi ? (it.setupName || `Setup ${it.setupIndex + 1}`) : (it.pluginName || hex(it.pluginHash)),
+                isTarget || isDawCurrent ? el('span', { class: 'pl-badge' }, 'current') : null),
+            el('div', { class: midi ? 'pl-hash' : 'pl-hash pl-hash-indented' }, midi ? String(it.setupIndex + 1) : hex(it.pluginHash)));
+        const entry = el('div', { class: 'pl-entry' + (isTarget ? ' selected' : '') + (midi ? '' : ' numbered') },
+            midi ? null : el('span', { class: 'pl-num' }, String(i + 1)),
+            body);
+        entry.addEventListener('click', () => void (midi ? selectListedSetup(it.setupIndex) : selectListedPlugin(it)));
         pane.appendChild(entry);
     }
     pane.querySelector('.pl-close').addEventListener('click', () => setListOpen(false));
@@ -451,14 +485,38 @@ async function selectListedPlugin(p) {
     state.plugin.type = p.pluginType ?? null;
     state.plugin.knob.fill(null);
     state.plugin.button.fill(null);
+    // Deselect like page-change and config-close do: the old highlight and
+    // config panel would otherwise keep showing the previous plugin's control.
+    clearDeviceSelection();
     state.selected = null;
+    renderConfig();
     await loadPluginConfigs(); // keyed by the new hash; renders plugin/device/config
     renderGroups();
-    renderPluginList(); // refresh selection highlight
+    renderList(); // refresh selection highlight
+}
+
+// Retarget the editor at the selected setup. No device write is involved —
+// the device stays on the setup it owns (a midi-setup-changed event resyncs),
+// and every read/write is keyed by state.midi.setupIndex.
+async function selectListedSetup(i) {
+    state.midi.setupIndex = i;
+    const s = state.midiSetups.find((x) => x.setupIndex === i);
+    if (s) state.midi.setupName = s.setupName;
+    // Also make the device show this setup. Configs are keyed by setup index,
+    // so the load below targets the right setup even if the device refuses.
+    await call(api.midiSetSetup, i).catch(() => {});
+    state.midi.knob.fill(null);
+    state.midi.button.fill(null);
+    clearDeviceSelection();
+    state.selected = null;
+    renderConfig();
+    await loadMidiConfigs();
+    renderGroups();
+    renderList(); // refresh selection highlight
 }
 
 //
-// Plugin profile files (JSON — format: roto-control-device-profiles/schema.md)
+// Profile files (JSON — format: roto-control-device-profiles/schema.md)
 //
 
 function buildPluginProfile() {
@@ -474,6 +532,25 @@ function buildPluginProfile() {
     }
     return { version: 1, type: 'PLUGIN', name: state.plugin.name, hash: hex(state.plugin.hash), knobs, buttons };
 }
+
+function buildMidiProfile() {
+    const knobs = [];
+    const buttons = [];
+    for (let i = 0; i < MIDI_CONTROL_COUNT; i++) {
+        const k = state.midi.knob[i];
+        if (k && !k.unconfigured)
+            knobs.push({ controlIndex: i, controlMode: k.controlMode, controlChannel: k.controlChannel, controlParam: k.controlParam, nrpnAddress: k.nrpnAddress, minValue: k.minValue, maxValue: k.maxValue, controlName: k.controlName, colorScheme: k.colorScheme, hapticMode: k.hapticMode, hapticIndent1: k.hapticIndent1, hapticIndent2: k.hapticIndent2, hapticSteps: k.hapticSteps, stepNames: k.stepNames.slice(0, STEP_COUNT) });
+        const b = state.midi.button[i];
+        if (b && !b.unconfigured)
+            buttons.push({ controlIndex: i, controlMode: b.controlMode, controlChannel: b.controlChannel, controlParam: b.controlParam, nrpnAddress: b.nrpnAddress, minValue: b.minValue, maxValue: b.maxValue, controlName: b.controlName, colorScheme: b.colorScheme, ledOnColor: b.ledOnColor, ledOffColor: b.ledOffColor, hapticMode: b.hapticMode, hapticSteps: b.hapticSteps, stepNames: b.stepNames.slice(0, STEP_COUNT) });
+    }
+    return { version: 1, type: 'MIDI', name: state.midi.setupName, setupIndex: state.midi.setupIndex, knobs, buttons };
+}
+
+// MIDI entries have no paramHash (NRPN addressing instead), so the plugin
+// helpers don't apply.
+const midiEntryLoadable = (e) => e && Number.isInteger(e.controlIndex) && e.controlIndex >= 0 && e.controlIndex < MIDI_CONTROL_COUNT && Number.isInteger(e.nrpnAddress) && Array.isArray(e.stepNames);
+const midiEntryToBytes = (e) => ({ ...e, stepNames: [...e.stepNames, ...Array(16 - e.stepNames.length).fill('')] });
 
 //
 // Config panel
@@ -906,6 +983,12 @@ async function loadMidi() {
     const current = await call(api.midiGetCurrentSetup);
     state.midi.setupIndex = current.setupIndex;
     state.midi.setupName = current.setupName;
+    await loadMidiConfigs();
+}
+
+// Configs for state.midi.setupIndex (which may be a setup the device is not
+// currently on, like a selected plugin) — no getCurrentSetup retarget.
+async function loadMidiConfigs() {
     await Promise.all(Array.from({ length: MIDI_CONTROL_COUNT }, (_, i) => Promise.all([
         api.midiGetKnobConfig(state.midi.setupIndex, i).then((c) => { state.midi.knob[i] = c; }).catch(() => { state.midi.knob[i] = null; }),
         api.midiGetButtonConfig(state.midi.setupIndex, i).then((c) => { state.midi.button[i] = c; }).catch(() => { state.midi.button[i] = null; }),
@@ -960,6 +1043,26 @@ async function loadPluginConfigs() {
 async function reloadConfigs(scope) {
     if (scope === 'midi') await loadMidi();
     else { await loadPluginInfo(); await loadPluginConfigs(); }
+}
+
+// Switch (or be switched) into a mode: sync the tab, load what the mode can
+// serve, and re-render. The device doesn't reliably echo a mode change after
+// setMode, so tab clicks call this directly as well (the shipped app
+// re-renders right after its setMode, too).
+async function enterMode(mode) {
+    state.mode = mode;
+    if (mode) {
+        const tab = mode.toLowerCase();
+        if (tab !== state.tab) setTab(tab);
+    }
+    renderTabs();
+    if (mode === 'MIDI')
+        await loadMidi();
+    else if (mode === 'PLUGIN') {
+        await loadPluginInfo().catch(() => {});
+        await loadPluginConfigs().catch(() => {});
+    }
+    renderDevice();
 }
 
 //
@@ -1024,25 +1127,15 @@ function init() {
     api.on('log', (line) => logLine(line));
     api.on('connected', onConnected);
     api.on('disconnected', onDisconnected);
-    api.on('mode', async (info) => {
-        state.mode = info.mode;
-        if (info.mode) {
-            const tab = info.mode.toLowerCase();
-            if (tab !== state.tab) setTab(tab);
-        }
-        renderTabs();
-        // Switching (or being switched) into a mode: load what it can serve.
-        if (info.mode === 'MIDI')
-            await loadMidi();
-        else if (info.mode === 'PLUGIN') {
-            await loadPluginInfo().catch(() => {});
-            await loadPluginConfigs().catch(() => {});
-        }
-        renderDevice();
-    });
+    api.on('mode', (info) => enterMode(info.mode));
     api.on('midi-setup-changed', async (setupIndex) => {
         state.midi.setupIndex = setupIndex;
-        if (state.mode !== 'PLUGIN') await loadMidi();
+        if (state.mode !== 'PLUGIN') {
+            await loadMidi();
+            const s = state.midiSetups.find((x) => x.setupIndex === setupIndex);
+            if (s) s.setupName = state.midi.setupName; // the device is the name's source of truth
+            if (state.listOpen && state.tab === 'midi') renderList();
+        }
     });
     api.on('midi-control-learned', (info) => {
         logLine(`Learned MIDI ${info.controlType} ${info.controlIndex}`);
@@ -1053,7 +1146,7 @@ function init() {
         if (state.mode === 'MIDI') return;
         await loadPluginInfo();
         await loadPluginConfigs();
-        if (state.listOpen) { await enumeratePlugins().catch(() => {}); renderPluginList(); }
+        if (state.listOpen && state.tab === 'plugin') { await enumeratePlugins().catch(() => {}); renderList(); }
     });
     api.on('plugin-control-learned', (info) => {
         logLine(`Learned plugin ${info.controlType} ${info.controlIndex}`);
@@ -1068,8 +1161,10 @@ function init() {
     for (const name of ['MIDI', 'PLUGIN', 'MIX'])
         $('tab-' + name.toLowerCase()).addEventListener('click', async () => {
             setTab(name.toLowerCase());
-            if (state.connected)
+            if (state.connected) {
                 await call(api.setMode, name, 0);
+                await enterMode(name); // re-render now; don't wait for a mode echo
+            }
         });
 
     // MIDI panel actions
@@ -1078,13 +1173,17 @@ function init() {
         if (result && result.response) {
             await call(api.midiSetSetupName, state.midi.setupIndex, result.response);
             state.midi.setupName = result.response;
+            const s = state.midiSetups.find((x) => x.setupIndex === state.midi.setupIndex);
+            if (s) s.setupName = result.response; // the list pane keeps its own copy
             renderMidi();
             renderDevice();
+            if (state.listOpen && state.tab === 'midi') renderList();
         }
     });
 
     // Plugin profile save/load (JSON, roto-control-device-profiles format)
         $('plugin-list-btn').addEventListener('click', () => setListOpen(!state.listOpen));
+        $('midi-setups-btn').addEventListener('click', () => setListOpen(!state.listOpen));
 
     $('profile-save').addEventListener('click', async () => {
         if (!state.plugin.hash) { toast('No plugin loaded', 'err'); return; }
@@ -1127,7 +1226,7 @@ function init() {
                             ops.push(() => call(api.pluginSetButtonConfig, target, b.controlIndex, withBytes(b)));
                         if (await runOps(ops, `Installing “${profile.name || profile.hash}”`)) {
                             toast('Profile installed');
-                            if (state.listOpen) { await enumeratePlugins(); renderPluginList(); } // new plugin in the store
+                            if (state.listOpen) { await enumeratePlugins(); renderList(); } // new plugin in the store
                         }
                     } },
                 ],
@@ -1152,6 +1251,46 @@ function init() {
         if (await runOps(ops, `Loading “${profile.name || opened.filePath}”`)) {
             toast('Profile loaded');
             await reloadConfigs('plugin');
+        }
+    });
+
+    // MIDI setup profile save/load (JSON, same file format — type: 'MIDI')
+    $('midi-profile-save').addEventListener('click', async () => {
+        const name = (state.midi.setupName || 'setup').replace(/[/\\:*?"<>|]/g, '_') + '.json';
+        const saved = await call(api.saveProfile, name, JSON.stringify(buildMidiProfile(), null, 4));
+        if (saved) toast(`Saved ${saved}`);
+    });
+
+    $('midi-profile-load').addEventListener('click', async () => {
+        const opened = await call(api.loadProfile);
+        if (!opened) return; // dialog cancelled
+        let profile;
+        try { profile = JSON.parse(opened.text); }
+        catch { toast(`Invalid JSON in ${opened.filePath}`, 'err'); return; }
+        if (profile.version !== 1 || profile.type !== 'MIDI' || !Array.isArray(profile.knobs) || !Array.isArray(profile.buttons)) {
+            toast('Not a version 1 MIDI setup profile', 'err');
+            return;
+        }
+        const target = state.midi.setupIndex;
+        if (!confirm(`Overwrite setup ${target + 1} (“${state.midi.setupName || 'unnamed'}”) with “${profile.name || opened.filePath}”?`)) return;
+        const knobs = profile.knobs.filter(midiEntryLoadable);
+        const buttons = profile.buttons.filter(midiEntryLoadable);
+        // Replace: rename, clear configured slots the file doesn't cover, then write the file's entries.
+        const ops = [];
+        ops.push(() => call(api.midiSetSetupName, target, profile.name || ''));
+        const knobIdx = new Set(knobs.map((k) => k.controlIndex));
+        const buttonIdx = new Set(buttons.map((b) => b.controlIndex));
+        for (let i = 0; i < MIDI_CONTROL_COUNT; i++) {
+            const k = state.midi.knob[i];
+            if (k && !k.unconfigured && !knobIdx.has(i)) ops.push(() => call(api.midiClearKnobConfig, target, i));
+            const b = state.midi.button[i];
+            if (b && !b.unconfigured && !buttonIdx.has(i)) ops.push(() => call(api.midiClearButtonConfig, target, i));
+        }
+        for (const k of knobs) ops.push(() => call(api.midiSetKnobConfig, target, k.controlIndex, midiEntryToBytes(k)));
+        for (const b of buttons) ops.push(() => call(api.midiSetButtonConfig, target, b.controlIndex, midiEntryToBytes(b)));
+        if (await runOps(ops, `Loading “${profile.name || opened.filePath}”`)) {
+            toast('Profile loaded');
+            await reloadConfigs('midi');
         }
     });
 

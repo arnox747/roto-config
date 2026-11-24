@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld(
 
         midiGetCurrentSetup: () => ipcRenderer.invoke('midi:getCurrentSetup'),
         midiGetSetup: (setupIndex) => ipcRenderer.invoke('midi:getSetup', setupIndex),
+        midiSetSetup: (setupIndex) => ipcRenderer.invoke('midi:setSetup', setupIndex),
         midiSetSetupName: (setupIndex, name) => ipcRenderer.invoke('midi:setSetupName', setupIndex, name),
         midiGetKnobConfig: (setupIndex, index) => ipcRenderer.invoke('midi:getKnobConfig', setupIndex, index),
         midiSetKnobConfig: (setupIndex, index, config) => ipcRenderer.invoke('midi:setKnobConfig', setupIndex, index, config),

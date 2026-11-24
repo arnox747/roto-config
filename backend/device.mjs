@@ -314,6 +314,7 @@ export async function connectDevice({ id, createPort, events }) {
 
         midiGetCurrentSetup: () => sendRequest(protocol.midiGetCurrentSetup()),
         midiGetSetup: (setupIndex) => sendRequest(protocol.midiGetSetup(setupIndex)),
+        midiSetSetup: (setupIndex) => sendRequest(protocol.midiSetSetup(setupIndex)),
         midiSetSetupName: (setupIndex, setupName) => sendRequest(protocol.midiSetSetupName(setupIndex, setupName)),
         midiGetKnobConfig: (setupIndex, index) => sendRequest(protocol.midiGetKnobConfig(setupIndex, index)),
         midiSetKnobConfig: (setupIndex, index, config) => sendRequest(protocol.midiSetKnobConfig(setupIndex, index, config)),

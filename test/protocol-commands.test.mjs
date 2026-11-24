@@ -166,6 +166,12 @@ test('midi get setup decodes index and 13-char name', async () => {
     assert.deepEqual(c, { setupIndex: 7, setupName: 'Drums' });
 });
 
+test('midiSetSetup sends the setup index with no response', () => {
+    const b = protocol.midiSetSetup(7);
+    assert.deepEqual([...b.payload], [0x5A, 0x02, 0x03, 0x00, 0x01, 0x07]);
+    assert.equal(b.expectBytes, 0);
+});
+
 //
 // PLUGIN
 //

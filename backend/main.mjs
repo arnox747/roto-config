@@ -99,6 +99,7 @@ handle('device:factoryReset', deviceOnly((d) => d.factoryReset()));
 
 handle('midi:getCurrentSetup', deviceOnly((d) => d.midiGetCurrentSetup()));
 handle('midi:getSetup', deviceOnly((d, setupIndex) => d.midiGetSetup(setupIndex)));
+handle('midi:setSetup', deviceOnly((d, setupIndex) => d.midiSetSetup(setupIndex)));
 handle('midi:setSetupName', deviceOnly((d, setupIndex, name) => d.midiSetSetupName(setupIndex, name)));
 handle('midi:getKnobConfig', deviceOnly((d, setupIndex, index) => d.midiGetKnobConfig(setupIndex, index)));
 handle('midi:setKnobConfig', deviceOnly((d, setupIndex, index, config) => d.midiSetKnobConfig(setupIndex, index, config)));

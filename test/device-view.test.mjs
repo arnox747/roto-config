@@ -135,6 +135,27 @@ test('PLUGIN mode renders plugin knob names in the plugin scheme', async () => {
     assert.equal(screen(shim, '#display_main .upper-text').textContent, 'MyPlugin');
 });
 
+test('clicking the PLUGIN tab re-renders the device view (no mode event needed)', async () => {
+    const shim = await connectedMidi();
+    assert.equal(screen(shim, '#display_main .upper-text').textContent, 'My Setup', 'starts in MIDI view');
+    shim.byId['tab-plugin'].dispatch('click');
+    await shim.tick();
+    await shim.tick();
+    assert.equal(shim.state.mode, 'PLUGIN', 'mode follows the clicked tab');
+    assert.equal(screen(shim, '#display_0 .upper-text').textContent, 'Mix', 'knob displays show plugin configs');
+    assert.equal(screen(shim, '#display_main .upper-text').textContent, 'MyPlugin', 'main display shows the plugin name');
+});
+
+test('clicking the MIDI tab re-renders the device view (no mode event needed)', async () => {
+    const shim = await connectedPlugin();
+    assert.equal(screen(shim, '#display_main .upper-text').textContent, 'MyPlugin', 'starts in PLUGIN view');
+    shim.byId['tab-midi'].dispatch('click');
+    await shim.tick();
+    await shim.tick();
+    assert.equal(shim.state.mode, 'MIDI', 'mode follows the clicked tab');
+    assert.equal(screen(shim, '#display_main .upper-text').textContent, 'My Setup', 'main display shows the setup name');
+});
+
 test('clicking an encoder selects and highlights its knob', async () => {
     const shim = await connectedMidi();
     dev(shim).querySelector('#encoder_3 .knob').dispatch('click');
@@ -588,6 +609,9 @@ test('plugin list pane enumerates stored plugins, retargets the editor, and clos
     assert.match(entries[0].textContent, /current/, 'DAW-current plugin badged');
     assert.ok(!/current/.test(entries[1].textContent), 'other plugin not badged');
     assert.match(entries[1].textContent, /0909090909090909/, 'hash shown');
+    assert.equal(entries[0].querySelector('.pl-num').textContent, '1', 'first plugin numbered 1');
+    assert.equal(entries[1].querySelector('.pl-num').textContent, '2', 'second plugin numbered 2');
+    assert.match(entries[0].querySelector('.pl-hash').className, /pl-hash-indented/, 'plugin hash indented');
 
     // Selecting a different plugin retargets all reads at its hash.
     const before = shim.calls.length;
@@ -605,6 +629,115 @@ test('plugin list pane enumerates stored plugins, retargets the editor, and clos
     pane.querySelector('.pl-close').dispatch('click');
     await shim.tick();
     assert.equal(pane.style.display, 'none', 'pane hidden after close');
+});
+
+test('selecting a different plugin clears the previous plugin\'s control selection', async () => {
+    const shim = await connectedPlugin();
+    shim.pluginIter.entries = [
+        { pluginHash: [1, 2, 3, 4, 5, 6, 7, 8], pluginName: 'MyPlugin', pluginType: 0 },
+        { pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Vintage Delay', pluginType: 0 },
+    ];
+    dev(shim).querySelector('#encoder_2 .knob').dispatch('click'); // select a control on the first plugin
+    await shim.tick();
+    assert.ok(dev(shim).querySelector('#encoder_2').classList.contains('selected'), 'control selected before switch');
+    shim.byId['plugin-list-btn'].dispatch('click');
+    await shim.tick();
+    shim.byId['plugin-list'].querySelectorAll('.pl-entry')[1].dispatch('click'); // switch plugin
+    await shim.tick();
+    assert.ok(!dev(shim).querySelector('#encoder_2').classList.contains('selected'), 'stale selection rectangle removed');
+    assert.equal(shim.state.selected, null, 'selection state cleared');
+    assert.equal(shim.byId['config-panel'].style.display, 'none', 'stale config panel hidden');
+});
+
+test('MIDI tab list pane enumerates the device setups and retargets the editor', async () => {
+    const shim = await connectedMidi();
+    shim.pluginIter.entries = [
+        { pluginHash: [1, 2, 3, 4, 5, 6, 7, 8], pluginName: 'MyPlugin', pluginType: 0 },
+    ];
+    shim.byId['midi-setups-btn'].dispatch('click');
+    await shim.tick();
+    const pane = shim.byId['plugin-list'];
+    assert.match(pane.querySelector('.pl-header').textContent, /MIDI SETUPS \(32\)/, 'header says MIDI setups');
+    const entries = pane.querySelectorAll('.pl-entry');
+    assert.equal(entries.length, 32, 'all 32 setup slots listed');
+    assert.match(entries[0].textContent, /My Setup/);
+    assert.ok(/current/.test(entries[0].textContent), 'current setup badged');
+    assert.ok(!/current/.test(entries[3].textContent), 'other setup not badged');
+    assert.equal(entries[0].querySelector('.pl-num'), null, 'MIDI setups are not numbered');
+    assert.ok(!/pl-hash-indented/.test(entries[0].querySelector('.pl-hash').className), 'MIDI slot number not indented');
+
+    // Selecting another setup retargets the editor at its configs.
+    const before = shim.calls.length;
+    entries[3].dispatch('click');
+    await shim.tick();
+    assert.equal(shim.state.midi.setupIndex, 3, 'editor targets the selected setup');
+    const gets = shim.calls.slice(before).filter((c) => c[0] === 'midiGetKnobConfig');
+    assert.equal(gets.length, 32, 'all 32 knob configs re-read');
+    assert.ok(gets.every((c) => c[1] === 3), 're-read against the selected setup');
+    assert.match(pane.querySelectorAll('.pl-entry')[3].className, /selected/, 'selection highlighted');
+
+    // Switching to the PLUGIN tab re-lists plugins in the same pane.
+    shim.byId['tab-plugin'].dispatch('click');
+    await shim.tick();
+    await shim.tick();
+    assert.match(pane.querySelector('.pl-header').textContent, /PLUGINS \(1\)/, 'pane follows the tab');
+    assert.equal(pane.querySelectorAll('.pl-entry').length, 1, 'plugin list restored');
+});
+
+test('renaming the current setup updates the name and the setups list', async () => {
+    const shim = await connectedMidi();
+    shim.byId['midi-setups-btn'].dispatch('click'); // open the list first
+    await shim.tick();
+    shim.byId['midi-setup-rename'].dispatch('click'); // shim dialog answers 'NewName'
+    await shim.tick();
+    assert.equal(shim.state.midi.setupName, 'NewName', 'state name updated');
+    assert.equal(shim.byId['midi-setup-name'].textContent, 'NewName', 'panel name updated');
+    assert.equal(shim.state.midiSetups[0].setupName, 'NewName', 'list data updated');
+    assert.match(shim.byId['plugin-list'].querySelector('.pl-entry .pl-name').textContent, /NewName/, 'list entry updated');
+});
+
+test('selecting a setup from the list switches the device to it', async () => {
+    const shim = await connectedMidi();
+    shim.byId['midi-setups-btn'].dispatch('click');
+    await shim.tick();
+    shim.byId['plugin-list'].querySelectorAll('.pl-entry')[2].dispatch('click');
+    await shim.tick();
+    const c = shim.calls.find((x) => x[0] === 'midiSetSetup');
+    assert.ok(c, 'midiSetSetup sent to the device');
+    assert.equal(c[1], 2, 'device told to show setup 3');
+});
+
+test('saving the current setup writes a version 1 MIDI profile', async () => {
+    const shim = await connectedMidi();
+    shim.byId['midi-profile-save'].dispatch('click');
+    await shim.tick();
+    const save = shim.calls.find((x) => x[0] === 'saveProfile');
+    assert.ok(save, 'saveProfile called');
+    assert.match(save[1], /^My Setup\.json$/, 'file named after the setup');
+    const profile = JSON.parse(save[2]);
+    assert.equal(profile.version, 1);
+    assert.equal(profile.type, 'MIDI');
+    assert.equal(profile.setupIndex, 0);
+    assert.equal(profile.name, 'My Setup');
+    assert.equal(profile.knobs.length, 1, 'configured knob 0 included');
+    assert.equal(profile.knobs[0].controlIndex, 0);
+    assert.deepEqual(profile.buttons, [], 'no configured buttons');
+});
+
+test('loading a MIDI profile overwrites the current setup', async () => {
+    const shim = await connectedMidi();
+    shim.profiles.push({ filePath: 's.json', text: JSON.stringify({
+        version: 1, type: 'MIDI', name: 'Loaded', setupIndex: 5,
+        knobs: [{ controlIndex: 3, controlMode: 0, controlChannel: 1, controlParam: 7, nrpnAddress: 1, minValue: 0, maxValue: 100, controlName: 'Vol', colorScheme: 2, hapticMode: 0, hapticIndent1: 0, hapticIndent2: 0, hapticSteps: 0, stepNames: ['a', 'b'] }],
+        buttons: [],
+    }) });
+    shim.byId['midi-profile-load'].dispatch('click');
+    await shim.tick();
+    assert.ok(shim.calls.some((c) => c[0] === 'midiSetSetupName' && c[1] === 0 && c[2] === 'Loaded'), 'renamed to the profile name');
+    assert.ok(shim.calls.some((c) => c[0] === 'midiSetKnobConfig' && c[1] === 0 && c[2] === 3), 'profile knob 3 written to the current setup');
+    assert.ok(shim.calls.some((c) => c[0] === 'midiClearKnobConfig' && c[1] === 0 && c[2] === 0), 'uncovered configured knob 0 cleared');
+    const set = shim.calls.find((c) => c[0] === 'midiSetKnobConfig' && c[2] === 3);
+    assert.equal(set[3].stepNames.length, 16, 'step names padded to 16');
 });
 
 test('saving does not snap the edit target back to the DAW current plugin', async () => {

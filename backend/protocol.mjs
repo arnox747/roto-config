@@ -201,6 +201,14 @@ function midiSetSetupName(setupIndex, name) {
         encodeRequest(constants.MIDI, constants.MIDI_SET_SETUP_NAME, [setupIndex, ...util.toNullPaddedAndTerminatedString(name, NAME_LENGTH)]));
 }
 
+function midiSetSetup(setupIndex) {
+    return {
+        payload: encodeRequest(constants.MIDI, constants.MIDI_SET_SETUP, [setupIndex]),
+        expectBytes: 0,
+        handler: () => undefined,
+    };
+}
+
 function makeMidiKnobConfigHandler(setupIndex, controlIndex) {
     return {
         expectBytes: 29 + 16 * NAME_LENGTH,
@@ -541,6 +549,7 @@ export const protocol = {
 
     midiGetCurrentSetup,
     midiGetSetup,
+    midiSetSetup,
     midiSetSetupName,
     midiGetKnobConfig,
     midiSetKnobConfig,
