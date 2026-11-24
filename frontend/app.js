@@ -647,7 +647,7 @@ async function swapControls(kind, a, b) {
     const tmp = arr[a]; arr[a] = arr[b]; arr[b] = tmp; // in-memory swap; reload below is authoritative
     toast('Swapped');
     await reloadConfigs(scope);
-    renderConfig(); // keep the open panel in sync with the swapped-in config
+    selectDeviceControl(kind, b); // selection follows the moved config
 }
 
 async function saveConfig(sel, configOut) {

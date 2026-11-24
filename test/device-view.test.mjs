@@ -414,6 +414,7 @@ test('swapping a knob writes both neighbor slots', async () => {
     assert.ok(sets.find((c) => c[2] === 2), 'slot 2 written');
     assert.ok(sets.find((c) => c[2] === 3), 'slot 3 written');
     assert.ok(!shim.calls.find((c) => c[0] === 'pluginClearKnobConfig'), 'no clears when both configured');
+    assert.deepEqual(shim.state.selected, { scope: 'plugin', kind: 'knob', index: 3 }, 'selection follows the move');
 });
 
 test('swapping a configured knob into an empty slot moves the config', async () => {
@@ -424,6 +425,7 @@ test('swapping a configured knob into an empty slot moves the config', async () 
     await shim.tick();
     assert.ok(shim.calls.find((c) => c[0] === 'midiSetKnobConfig' && c[2] === 1), 'neighbor receives the config');
     assert.ok(shim.calls.find((c) => c[0] === 'midiClearKnobConfig' && c[2] === 0), 'origin slot cleared');
+    assert.deepEqual(shim.state.selected, { scope: 'midi', kind: 'knob', index: 1 }, 'selection follows the move');
 });
 
 test('swap arrows below the selected switch swap button configs', async () => {
@@ -436,4 +438,5 @@ test('swap arrows below the selected switch swap button configs', async () => {
     a[0].dispatch('click'); // swap left with empty slot
     await shim.tick();
     assert.ok(!shim.calls.find((c) => c[0] === 'pluginSetButtonConfig'), 'nothing to move: both slots empty');
+    assert.deepEqual(shim.state.selected, { scope: 'plugin', kind: 'button', index: 2 }, 'selection still follows the move');
 });
