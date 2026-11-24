@@ -571,3 +571,38 @@ test('overwriting an already-stored plugin clears it before re-adding (no duplic
     const touch = (c) => ['pluginSetKnobConfig', 'pluginClearKnobConfig', 'pluginSetButtonConfig', 'pluginClearButtonConfig'].includes(c[0]) && sameHash(c[1], current);
     assert.ok(!shim.calls.find(touch), 'current plugin untouched by an overwrite of a different hash');
 });
+
+test('plugin list pane enumerates stored plugins, retargets the editor, and closes', async () => {
+    const shim = await connectedPlugin();
+    shim.pluginIter.entries = [
+        { pluginHash: [1, 2, 3, 4, 5, 6, 7, 8], pluginName: 'MyPlugin', pluginType: 0 },
+        { pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Vintage Delay', pluginType: 0 },
+    ];
+    shim.byId['plugin-list-btn'].dispatch('click');
+    await shim.tick();
+    const pane = shim.byId['plugin-list'];
+    assert.equal(pane.style.display, '', 'pane visible after open');
+    const entries = pane.querySelectorAll('.pl-entry');
+    assert.equal(entries.length, 2, 'both stored plugins listed');
+    assert.match(entries[0].textContent, /MyPlugin/);
+    assert.match(entries[0].textContent, /current/, 'DAW-current plugin badged');
+    assert.ok(!/current/.test(entries[1].textContent), 'other plugin not badged');
+    assert.match(entries[1].textContent, /0909090909090909/, 'hash shown');
+
+    // Selecting a different plugin retargets all reads at its hash.
+    const before = shim.calls.length;
+    entries[1].dispatch('click');
+    await shim.tick();
+    const target = [9, 9, 9, 9, 9, 9, 9, 9];
+    const sameHash = (h) => JSON.stringify(h) === JSON.stringify(target);
+    const gets = shim.calls.slice(before).filter((c) => c[0] === 'pluginGetKnobConfig');
+    assert.equal(gets.length, 64, 'all 64 knob configs re-read');
+    assert.ok(gets.every((c) => sameHash(c[1])), 're-read against the selected hash');
+    assert.equal(shim.byId['plugin-name'].textContent, 'Vintage Delay', 'pane name follows selection');
+    assert.match(pane.querySelectorAll('.pl-entry')[1].className, /selected/, 'selection highlighted');
+
+    // Close hides the pane again.
+    pane.querySelector('.pl-close').dispatch('click');
+    await shim.tick();
+    assert.equal(pane.style.display, 'none', 'pane hidden after close');
+});

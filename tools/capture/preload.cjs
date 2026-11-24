@@ -11,6 +11,7 @@ const configuredMidiKnob = (si, ci) => ({
     stepNames: Array(16).fill(''),
 });
 const PLUGIN_HASH = [1, 2, 3, 4, 5, 6, 7, 8];
+const pluginIter = { entries: [{ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }], cursor: 0 };
 
 const backend = {
     on: (ev, cb) => { (listeners[ev] ||= []).push(cb); },
@@ -28,9 +29,9 @@ const backend = {
     midiClearKnobConfig: push('midiClearKnobConfig'),
     midiClearButtonConfig: push('midiClearButtonConfig'),
     pluginGetCurrentPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
+    pluginGetFirstPlugin: async () => { pluginIter.cursor = 1; return pluginIter.entries[0] || { unconfigured: true }; },
+    pluginGetNextPlugin: async () => pluginIter.entries[pluginIter.cursor++] || { unconfigured: true },
     pluginGetPlugin: ok({ unconfigured: true }),
-    pluginGetFirstPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
-    pluginGetNextPlugin: ok({ pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Other', pluginType: 0 }),
     pluginGetKnobConfig: async (h, ci) => { calls.push(['pluginGetKnobConfig', h, ci]); return { type: 'PLUGIN', pluginHash: h, controlIndex: ci, controlMode: 0, mappedParam: 4, paramHash: [1, 1, 1, 1, 1, 1, 1, 1], macroParam: false, minValue: 0, maxValue: 16383, controlName: 'Mix', colorScheme: 56, hapticMode: 0, hapticIndent1: 255, hapticIndent2: 255, hapticSteps: 0, stepNames: Array(16).fill('') }; },
     pluginGetButtonConfig: async (h, ci) => { calls.push(['pluginGetButtonConfig', h, ci]); return { type: 'PLUGIN', pluginHash: h, controlIndex: ci, unconfigured: true }; },
     pluginSetKnobConfig: push('pluginSetKnobConfig'),

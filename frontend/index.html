@@ -18,6 +18,7 @@
     </div>
 
     <div id="main">
+        <div id="plugin-list" style="display:none"></div>
         <div id="left">
             <div class="card" id="mode-actions">
                 <div id="actions-midi">
@@ -32,10 +33,11 @@
                 <div id="actions-plugin" style="display:none">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:16px">
                         <div>
-                            <div class="muted" style="font-size:12px">CURRENT PLUGIN</div>
+                            <div class="muted" style="font-size:12px">PLUGIN</div>
                             <div id="plugin-name" style="font-weight:600">—</div>
                         </div>
                         <div style="display:flex;gap:8px">
+                            <button id="plugin-list-btn">Plugins…</button>
                             <button id="profile-save">Save profile…</button>
                             <button id="profile-load">Load profile…</button>
                         </div>

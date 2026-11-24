@@ -107,7 +107,7 @@ function findById(root, id) {
     return null;
 }
 
-function makeBackend(calls, listeners, profiles, pluginGet) {
+function makeBackend(calls, listeners, profiles, pluginGet, pluginIter) {
     const ok = (v) => async () => v;
     const push = (name) => async (...a) => calls.push([name, ...a]);
     const configuredMidiKnob = (si, ci) => ({
@@ -139,9 +139,16 @@ function makeBackend(calls, listeners, profiles, pluginGet) {
         midiClearKnobConfig: push('midiClearKnobConfig'),
         midiClearButtonConfig: push('midiClearButtonConfig'),
         pluginGetCurrentPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
+        pluginGetFirstPlugin: async () => {
+            calls.push(['pluginGetFirstPlugin']);
+            pluginIter.cursor = 1;
+            return pluginIter.entries.length ? pluginIter.entries[0] : { unconfigured: true };
+        },
+        pluginGetNextPlugin: async () => {
+            calls.push(['pluginGetNextPlugin']);
+            return pluginIter.entries[pluginIter.cursor++] || { unconfigured: true };
+        },
         pluginGetPlugin: async (h) => { calls.push(['pluginGetPlugin', h]); return pluginGet.result; },
-        pluginGetFirstPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
-        pluginGetNextPlugin: ok({ pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Other', pluginType: 0 }),
         pluginGetKnobConfig: async (h, ci) => { calls.push(['pluginGetKnobConfig', h, ci]); return pluginKnob(h, ci); },
         pluginGetButtonConfig: async (h, ci) => { calls.push(['pluginGetButtonConfig', h, ci]); return { type: 'PLUGIN', pluginHash: h, controlIndex: ci, unconfigured: true }; },
         pluginSetKnobConfig: push('pluginSetKnobConfig'),
@@ -169,7 +176,8 @@ export function createShim() {
     const listeners = {};
     const profiles = []; // test-injected files for loadProfile (shift order)
     const pluginGet = { result: { unconfigured: true } }; // mutable per-test
-    const backend = makeBackend(calls, listeners, profiles, pluginGet);
+    const pluginIter = { entries: [], cursor: 0 }; // per-test plugin store for first/next
+    const backend = makeBackend(calls, listeners, profiles, pluginGet, pluginIter);
     const byId = {};
     const document = {
         getElementById: (id) => {
@@ -203,7 +211,7 @@ export function createShim() {
         mode: async (info) => { for (const cb of listeners['mode'] || []) await cb(info); },
     };
     return {
-        byId, calls, listeners, fire, tick, runFrontend, document, window, profiles, pluginGet,
+        byId, calls, listeners, fire, tick, runFrontend, document, window, profiles, pluginGet, pluginIter,
         get state() { return state; },
     };
 }

@@ -43,6 +43,9 @@ const state = {
     midi: { setupIndex: 0, setupName: '', knob: [], button: [] },
     plugin: { hash: null, name: '', type: null, knob: [], button: [] },
     selected: null, // { scope: 'midi'|'plugin', kind: 'knob'|'button', index }
+    pluginList: [], // every plugin stored on the device (enumerated)
+    dawPluginHash: null, // hash the DAW has loaded (badge source)
+    listOpen: false,
 };
 
 for (let i = 0; i < MIDI_CONTROL_COUNT; i++) {
@@ -375,6 +378,64 @@ function renderMidi() {
 
 function renderPlugin() {
     $('plugin-name').textContent = state.plugin.name || 'no plugin loaded';
+}
+
+//
+// Plugin list pane — every plugin stored on the device, selectable.
+// Iteration: PLUGIN_GET_FIRST_PLUGIN / GET_NEXT until the firmware
+// reports unconfigured (the shipped app's Export All uses the same loop).
+//
+
+async function enumeratePlugins() {
+    const list = [];
+    let p = await call(api.pluginGetFirstPlugin);
+    while (p && !p.unconfigured && p.pluginHash && list.length < 256) {
+        list.push(p);
+        p = await call(api.pluginGetNextPlugin);
+    }
+    state.pluginList = list;
+    return list;
+}
+
+function setListOpen(open) {
+    state.listOpen = open;
+    $('plugin-list').style.display = open ? '' : 'none';
+    if (open) void enumeratePlugins().then(renderPluginList).catch(() => {});
+}
+
+function renderPluginList() {
+    const pane = $('plugin-list');
+    pane.replaceChildren();
+    pane.appendChild(el('div', { class: 'pl-header' },
+        el('span', null, `PLUGINS (${state.pluginList.length})`),
+        el('button', { class: 'pl-close', title: 'Close plugin list' }, '×')));
+    if (!state.pluginList.length)
+        pane.appendChild(el('div', { class: 'pl-empty muted' }, 'No plugins stored on the device.'));
+    for (const p of state.pluginList) {
+        const isDawCurrent = state.dawPluginHash && hex(p.pluginHash) === hex(state.dawPluginHash);
+        const isTarget = state.plugin.hash && hex(p.pluginHash) === hex(state.plugin.hash);
+        const entry = el('div', { class: 'pl-entry' + (isTarget ? ' selected' : '') },
+            el('div', { class: 'pl-name' }, p.pluginName || hex(p.pluginHash),
+                isDawCurrent ? el('span', { class: 'pl-badge' }, 'current') : null),
+            el('div', { class: 'pl-hash' }, hex(p.pluginHash)));
+        entry.addEventListener('click', () => void selectListedPlugin(p));
+        pane.appendChild(entry);
+    }
+    pane.querySelector('.pl-close').addEventListener('click', () => setListOpen(false));
+}
+
+// Retarget the whole editor at the selected plugin. No device write is
+// involved — every read/write is already keyed by state.plugin.hash.
+async function selectListedPlugin(p) {
+    state.plugin.hash = p.pluginHash;
+    state.plugin.name = p.pluginName;
+    state.plugin.type = p.pluginType ?? null;
+    state.plugin.knob.fill(null);
+    state.plugin.button.fill(null);
+    state.selected = null;
+    await loadPluginConfigs(); // keyed by the new hash; renders plugin/device/config
+    renderGroups();
+    renderPluginList(); // refresh selection highlight
 }
 
 //
@@ -829,9 +890,11 @@ async function loadPluginInfo() {
         state.plugin.hash = current.pluginHash;
         state.plugin.name = current.pluginName;
         state.plugin.type = current.pluginType;
+        state.dawPluginHash = current.pluginHash;
     } else {
         state.plugin.hash = null;
         state.plugin.name = '';
+        state.dawPluginHash = null;
     }
     renderPlugin();
     renderDevice();
@@ -939,11 +1002,12 @@ function init() {
         logLine(`Learned MIDI ${info.controlType} ${info.controlIndex}`);
         if (info.setupIndex === state.midi.setupIndex && state.mode !== 'PLUGIN') loadMidi();
     });
-    api.on('plugin-changed', async (pluginHash) => {
+        api.on('plugin-changed', async (pluginHash) => {
         state.plugin.hash = pluginHash;
         if (state.mode === 'MIDI') return;
         await loadPluginInfo();
         await loadPluginConfigs();
+        if (state.listOpen) { await enumeratePlugins().catch(() => {}); renderPluginList(); }
     });
     api.on('plugin-control-learned', (info) => {
         logLine(`Learned plugin ${info.controlType} ${info.controlIndex}`);
@@ -974,6 +1038,8 @@ function init() {
     });
 
     // Plugin profile save/load (JSON, roto-control-device-profiles format)
+        $('plugin-list-btn').addEventListener('click', () => setListOpen(!state.listOpen));
+
     $('profile-save').addEventListener('click', async () => {
         if (!state.plugin.hash) { toast('No plugin loaded', 'err'); return; }
         const name = (state.plugin.name || 'plugin').replace(/[/\\:*?"<>|]/g, '_') + '.json';
@@ -1013,7 +1079,10 @@ function init() {
                             ops.push(() => call(api.pluginSetKnobConfig, target, k.controlIndex, withBytes(k)));
                         for (const b of profile.buttons.filter(loadable))
                             ops.push(() => call(api.pluginSetButtonConfig, target, b.controlIndex, withBytes(b)));
-                        if (await runOps(ops, `Installing “${profile.name || profile.hash}”`)) toast('Profile installed');
+                        if (await runOps(ops, `Installing “${profile.name || profile.hash}”`)) {
+                            toast('Profile installed');
+                            if (state.listOpen) { await enumeratePlugins(); renderPluginList(); } // new plugin in the store
+                        }
                     } },
                 ],
             });
