@@ -61,6 +61,7 @@ body {
 #version { color: var(--text-dim); font-size: 12px; }
 
 #tabs { margin-left: auto; display: flex; gap: 4px; }
+#tab-mix { display: none; } /* MIX can't be entered from the app; the device may still be in it */
 
 #tabs button {
     padding: 6px 18px;
@@ -94,10 +95,14 @@ body {
 .pl-close:hover { color: var(--text); }
 .pl-empty { font-size: 12px; padding: 4px; }
 .pl-entry { padding: 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+.pl-entry.numbered { display: flex; align-items: center; gap: 8px; }
+.pl-body { flex: 1; min-width: 0; }
 .pl-entry:hover { background: var(--bg-hover, rgba(255,255,255,0.05)); }
 .pl-entry.selected { background: var(--accent-soft, rgba(80,130,255,0.18)); border-color: var(--accent); }
 .pl-name { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.pl-num { font-family: ui-monospace, monospace; font-size: 10px; color: var(--text-dim); min-width: 12px; text-align: right; }
 .pl-hash { font-family: ui-monospace, monospace; font-size: 10px; color: var(--text-dim); margin-top: 2px; }
+.pl-hash-indented { margin-left: 35px; }
 .pl-badge { font-size: 10px; font-weight: 500; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 5px; }
 
 #left { flex: 1; overflow-y: auto; padding: 16px; }
