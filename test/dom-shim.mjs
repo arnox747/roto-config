@@ -107,7 +107,9 @@ function findById(root, id) {
     return null;
 }
 
-function makeBackend(calls, listeners, profiles, pluginGet, pluginIter) {
+const PLUGIN_HASH = [1, 2, 3, 4, 5, 6, 7, 8];
+
+function makeBackend(calls, listeners, profiles, pluginGet, pluginIter, pluginCurrent) {
     const ok = (v) => async () => v;
     const push = (name) => async (...a) => calls.push([name, ...a]);
     const configuredMidiKnob = (si, ci) => ({
@@ -122,7 +124,6 @@ function makeBackend(calls, listeners, profiles, pluginGet, pluginIter) {
         controlName: 'Mix', colorScheme: 56, hapticMode: 0, hapticIndent1: 255, hapticIndent2: 255,
         hapticSteps: 0, stepNames: Array(16).fill(''),
     });
-    const PLUGIN_HASH = [1, 2, 3, 4, 5, 6, 7, 8];
     return {
         on: (ev, cb) => { (listeners[ev] ||= []).push(cb); },
         onFrontendReady: async () => calls.push('onFrontendReady'),
@@ -138,7 +139,7 @@ function makeBackend(calls, listeners, profiles, pluginGet, pluginIter) {
         midiSetButtonConfig: push('midiSetButtonConfig'),
         midiClearKnobConfig: push('midiClearKnobConfig'),
         midiClearButtonConfig: push('midiClearButtonConfig'),
-        pluginGetCurrentPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
+        pluginGetCurrentPlugin: async () => { calls.push(['pluginGetCurrentPlugin']); return pluginCurrent.result; },
         pluginGetFirstPlugin: async () => {
             calls.push(['pluginGetFirstPlugin']);
             pluginIter.cursor = 1;
@@ -177,7 +178,8 @@ export function createShim() {
     const profiles = []; // test-injected files for loadProfile (shift order)
     const pluginGet = { result: { unconfigured: true } }; // mutable per-test
     const pluginIter = { entries: [], cursor: 0 }; // per-test plugin store for first/next
-    const backend = makeBackend(calls, listeners, profiles, pluginGet, pluginIter);
+    const pluginCurrent = { result: { pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 } }; // mutable per-test
+    const backend = makeBackend(calls, listeners, profiles, pluginGet, pluginIter, pluginCurrent);
     const byId = {};
     const document = {
         getElementById: (id) => {
@@ -202,7 +204,9 @@ export function createShim() {
         // Mirrors index.html: color-schemes.js and app.js share global scope.
         const src = read('color-schemes.js') + '\n' + read('app.js') + '\n;return { state };';
         const fn = new Function('window', 'document', 'confirm', 'setTimeout', src);
-        ({ state } = fn(window, document, () => true, (f) => f()));
+        // Delayed timers are parked (never fire): keeps toast auto-removal out
+        // of assertions while zero-delay timers still flush async chains.
+        ({ state } = fn(window, document, () => true, (f, ms) => { if (!ms) f(); }));
     };
     const tick = () => new Promise((r) => setTimeout(r, 10));
     const fire = {
@@ -211,7 +215,7 @@ export function createShim() {
         mode: async (info) => { for (const cb of listeners['mode'] || []) await cb(info); },
     };
     return {
-        byId, calls, listeners, fire, tick, runFrontend, document, window, profiles, pluginGet, pluginIter,
+        byId, calls, listeners, fire, tick, runFrontend, document, window, profiles, pluginGet, pluginIter, pluginCurrent,
         get state() { return state; },
     };
 }

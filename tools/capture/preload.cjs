@@ -11,13 +11,16 @@ const configuredMidiKnob = (si, ci) => ({
     stepNames: Array(16).fill(''),
 });
 const PLUGIN_HASH = [1, 2, 3, 4, 5, 6, 7, 8];
-const pluginIter = { entries: [{ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }], cursor: 0 };
+const pluginIter = { entries: [
+    { pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 },
+    { pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Vintage Delay', pluginType: 0 },
+], cursor: 0 };
 
 const backend = {
     on: (ev, cb) => { (listeners[ev] ||= []).push(cb); },
     onFrontendReady: push('onFrontendReady'),
     getVersion: ok({ major: 3, minor: 2, patch: 0, commit: 'dcf8018' }),
-    getMode: ok({ mode: "MIDI", firstVisibleControlIndex: 0 }),
+    getMode: ok({ mode: "PLUGIN", firstVisibleControlIndex: 0 }),
     setMode: push('setMode'),
     midiGetCurrentSetup: ok({ setupIndex: 0, setupName: 'SETUP 01' }),
     midiGetSetup: ok({ setupIndex: 0, setupName: 'SETUP 01' }),
@@ -58,7 +61,7 @@ require('electron').contextBridge.exposeInMainWorld('backend', backend);
 // Simulate a connect shortly after the page scripts have wired listeners.
 setTimeout(async () => {
     for (const cb of listeners['connected'] || []) await cb();
-    for (const cb of listeners['mode'] || []) await cb({ mode: "MIDI" });
+    for (const cb of listeners['mode'] || []) await cb({ mode: "PLUGIN" });
 }, 400);
 
 // Console mirror so we can see renderer errors from the main process.

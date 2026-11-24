@@ -606,3 +606,56 @@ test('plugin list pane enumerates stored plugins, retargets the editor, and clos
     await shim.tick();
     assert.equal(pane.style.display, 'none', 'pane hidden after close');
 });
+
+test('saving does not snap the edit target back to the DAW current plugin', async () => {
+    const shim = await connectedPlugin();
+    shim.pluginIter.entries = [
+        { pluginHash: [1, 2, 3, 4, 5, 6, 7, 8], pluginName: 'MyPlugin', pluginType: 0 },
+        { pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Vintage Delay', pluginType: 0 },
+    ];
+    shim.byId['plugin-list-btn'].dispatch('click');
+    await shim.tick();
+    shim.byId['plugin-list'].querySelectorAll('.pl-entry')[1].dispatch('click'); // select Vintage Delay
+    await shim.tick();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click'); // select a control
+    await shim.tick();
+    const before = shim.calls.length;
+    shim.byId['config-panel'].querySelector('#config-save').dispatch('click');
+    await shim.tick();
+    await shim.tick();
+    const target = [9, 9, 9, 9, 9, 9, 9, 9];
+    const sameHash = (h) => JSON.stringify(h) === JSON.stringify(target);
+    assert.ok(shim.calls.slice(before).find((c) => c[0] === 'pluginSetKnobConfig' && sameHash(c[1])), 'save wrote the selected hash');
+    assert.ok(shim.calls.slice(before).every((c) => c[0] !== 'pluginGetKnobConfig' || sameHash(c[1])), 'post-save re-read stays on the selected hash (no snap-back)');
+    assert.equal(shim.byId['plugin-name'].textContent, 'Vintage Delay', 'selection survives the save');
+});
+
+test('saving with no plugin selected fails cleanly instead of throwing in the protocol', async () => {
+    const shim = await connectedMidi();
+    shim.pluginCurrent.result = { unconfigured: true }; // DAW closed: no current plugin
+    await shim.fire.mode({ mode: 'PLUGIN' });
+    await shim.tick();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    await shim.tick();
+    const before = shim.calls.length;
+    shim.byId['config-panel'].querySelector('#config-save').dispatch('click');
+    await shim.tick();
+    assert.ok(!shim.calls.slice(before).find((c) => c[0] === 'pluginSetKnobConfig'), 'no device write');
+    assert.match(shim.byId['toasts'].textContent, /No plugin selected/);
+});
+
+test('device mock display shows the DAW current plugin, not the selection', async () => {
+    const shim = await connectedPlugin();
+    shim.pluginIter.entries = [
+        { pluginHash: [1, 2, 3, 4, 5, 6, 7, 8], pluginName: 'MyPlugin', pluginType: 0 },
+        { pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Vintage Delay', pluginType: 0 },
+    ];
+    assert.equal(screen(shim, '#display_main .upper-text').textContent, 'MyPlugin', 'DAW current shown before selection');
+    shim.byId['plugin-list-btn'].dispatch('click');
+    await shim.tick();
+    shim.byId['plugin-list'].querySelectorAll('.pl-entry')[1].dispatch('click');
+    await shim.tick();
+    assert.equal(screen(shim, '#display_main .upper-text').textContent, 'MyPlugin', 'display stays on the DAW plugin');
+    assert.equal(shim.byId['plugin-name'].textContent, 'Vintage Delay', 'editor targets the selection');
+    assert.match(shim.byId['plugin-hint'].textContent, /Device shows “MyPlugin”/);
+});

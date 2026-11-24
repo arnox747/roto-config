@@ -45,6 +45,8 @@ const state = {
     selected: null, // { scope: 'midi'|'plugin', kind: 'knob'|'button', index }
     pluginList: [], // every plugin stored on the device (enumerated)
     dawPluginHash: null, // hash the DAW has loaded (badge source)
+    dawPluginName: '', // name the device display shows (the DAW owns it)
+    dawPluginType: undefined,
     listOpen: false,
 };
 
@@ -296,7 +298,9 @@ function renderDevice() {
     }
     let mainText = '';
     if (state.connected && mode === 'MIDI') mainText = state.midi.setupName;
-    else if (state.connected && mode === 'PLUGIN') mainText = state.plugin.name;
+    // The physical display shows whatever the DAW has loaded — not the
+    // plugin the app is editing (the DAW owns the device's current plugin).
+    else if (state.connected && mode === 'PLUGIN') mainText = state.dawPluginName;
     paintScreen(deviceRefs.main, { text: mainText, scheme: SCHEME.black }, BLANK_PART());
     renderGroups();
 }
@@ -355,8 +359,11 @@ function setTab(tab) {
     state.tab = tab;
     renderActions();
     renderTabs();
-    if (tab === 'plugin' && state.plugin.hash && !state.plugin.knob.some((c) => c))
-        loadPluginConfigs();
+    if (tab === 'plugin') {
+        loadDawCurrent(); // keep the DAW-current hint honest even if the device never reported PLUGIN mode
+        if (state.plugin.hash && !state.plugin.knob.some((c) => c))
+            loadPluginConfigs();
+    }
 }
 
 function renderActions() {
@@ -378,6 +385,18 @@ function renderMidi() {
 
 function renderPlugin() {
     $('plugin-name').textContent = state.plugin.name || 'no plugin loaded';
+    // The device display follows the DAW, not our selection — say so when
+    // they differ, so a saved value not appearing on the device isn't a mystery.
+    const hint = $('plugin-hint');
+    const followsDevice = !state.plugin.hash
+        || (state.dawPluginHash && hex(state.plugin.hash) === hex(state.dawPluginHash));
+    if (followsDevice) { hint.style.display = 'none'; hint.textContent = ''; }
+    else {
+        hint.textContent = state.dawPluginHash
+            ? `Device shows “${state.dawPluginName}” (loaded in DAW)`
+            : 'No plugin loaded in DAW — the device won’t display this one';
+        hint.style.display = '';
+    }
 }
 
 //
@@ -744,6 +763,10 @@ function updateSwapArrows() {
 async function swapControls(kind, a, b) {
     if (!state.connected || a < 0 || b < 0 || a > 7 || b > 7 || a === b) return;
     const scope = state.tab;
+    if (scope === 'plugin' && !state.plugin.hash) {
+        toast('No plugin selected — pick one from the Plugins list', 'err');
+        return;
+    }
     const store = scope === 'midi' ? state.midi : state.plugin;
     const isMidi = scope === 'midi';
     const set = isMidi ? (kind === 'knob' ? api.midiSetKnobConfig : api.midiSetButtonConfig)
@@ -766,7 +789,7 @@ async function swapControls(kind, a, b) {
     }
     const tmp = arr[a]; arr[a] = arr[b]; arr[b] = tmp; // in-memory swap; reload below is authoritative
     toast('Swapped');
-    await reloadConfigs(scope);
+    if (scope === 'midi') await loadMidi(); else await loadPluginConfigs(); // no DAW snap-back (see saveConfig)
     selectDeviceControl(kind, b); // selection follows the moved config
 }
 
@@ -784,7 +807,11 @@ async function saveConfig(sel, configOut) {
             await call(sel.kind === 'knob' ? api.pluginSetKnobConfig : api.pluginSetButtonConfig, state.plugin.hash, sel.index, configOut);
     }
     toast('Saved');
-    await reloadConfigs(sel.scope);
+    // Reload without snapping the edit target back to the DAW's current
+    // plugin (reloadConfigs would re-run loadPluginInfo and undo a
+    // list selection made while the DAW has nothing / something else loaded).
+    if (sel.scope === 'midi') await loadMidi();
+    else await loadPluginConfigs();
     renderConfig(); // reflect reloaded values (step-name table show/hide)
 }
 
@@ -859,6 +886,10 @@ function buildConfigOut() {
 
 async function saveCurrentControl() {
     if (!state.selected) return;
+    if (state.selected.scope === 'plugin' && !state.plugin.hash) {
+        toast('No plugin selected — pick one from the Plugins list', 'err');
+        return;
+    }
     await saveConfig(state.selected, buildConfigOut());
 }
 
@@ -884,17 +915,32 @@ async function loadMidi() {
     renderConfig();
 }
 
-async function loadPluginInfo() {
+async function loadDawCurrent() {
+    // What the DAW has loaded right now — the device display follows this,
+    // and it's independent of which stored plugin we're editing.
     const current = await call(api.pluginGetCurrentPlugin);
     if (current && !current.unconfigured && current.pluginHash) {
-        state.plugin.hash = current.pluginHash;
-        state.plugin.name = current.pluginName;
-        state.plugin.type = current.pluginType;
         state.dawPluginHash = current.pluginHash;
+        state.dawPluginName = current.pluginName;
+        state.dawPluginType = current.pluginType;
+    } else {
+        state.dawPluginHash = null;
+        state.dawPluginName = '';
+        state.dawPluginType = undefined;
+    }
+    renderPlugin();
+    renderDevice();
+}
+
+async function loadPluginInfo() {
+    await loadDawCurrent();
+    if (state.dawPluginHash) {
+        state.plugin.hash = state.dawPluginHash;
+        state.plugin.name = state.dawPluginName;
+        state.plugin.type = state.dawPluginType;
     } else {
         state.plugin.hash = null;
         state.plugin.name = '';
-        state.dawPluginHash = null;
     }
     renderPlugin();
     renderDevice();
