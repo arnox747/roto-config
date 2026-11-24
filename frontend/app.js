@@ -337,6 +337,24 @@ function renderPlugin() {
 }
 
 //
+// Plugin profile files (JSON — format: roto-control-device-profiles/schema.md)
+//
+
+function buildPluginProfile() {
+    const knobs = [];
+    const buttons = [];
+    for (let i = 0; i < PLUGIN_CONTROL_COUNT; i++) {
+        const k = state.plugin.knob[i];
+        if (k && !k.unconfigured)
+            knobs.push({ controlIndex: i, mappedParam: k.mappedParam, paramHash: hex(k.paramHash), macroParam: k.macroParam, minValue: k.minValue, maxValue: k.maxValue, controlName: k.controlName, colorScheme: k.colorScheme, hapticMode: k.hapticMode, hapticIndent1: k.hapticIndent1, hapticIndent2: k.hapticIndent2, hapticSteps: k.hapticSteps, stepNames: k.stepNames.slice(0, STEP_COUNT) });
+        const b = state.plugin.button[i];
+        if (b && !b.unconfigured)
+            buttons.push({ controlIndex: i, mappedParam: b.mappedParam, paramHash: hex(b.paramHash), minValue: b.minValue, maxValue: b.maxValue, controlName: b.controlName, colorScheme: b.colorScheme, ledOnColor: b.ledOnColor, ledOffColor: b.ledOffColor, hapticMode: b.hapticMode, hapticSteps: b.hapticSteps, stepNames: b.stepNames.slice(0, STEP_COUNT) });
+    }
+    return { version: 1, type: 'PLUGIN', name: state.plugin.name, hash: hex(state.plugin.hash), knobs, buttons };
+}
+
+//
 // Config panel
 //
 
@@ -912,6 +930,49 @@ function init() {
             renderMidi();
             renderDevice();
         }
+    });
+
+    // Plugin profile save/load (JSON, roto-control-device-profiles format)
+    $('profile-save').addEventListener('click', async () => {
+        if (!state.plugin.hash) { toast('No plugin loaded', 'err'); return; }
+        const name = (state.plugin.name || 'plugin').replace(/[/\\:*?"<>|]/g, '_') + '.json';
+        const saved = await call(api.saveProfile, name, JSON.stringify(buildPluginProfile(), null, 4));
+        if (saved) toast(`Saved ${saved}`);
+    });
+
+    $('profile-load').addEventListener('click', async () => {
+        if (!state.plugin.hash) { toast('No plugin loaded', 'err'); return; }
+        const opened = await call(api.loadProfile);
+        if (!opened) return; // dialog cancelled
+        let profile;
+        try { profile = JSON.parse(opened.text); }
+        catch { toast(`Invalid JSON in ${opened.filePath}`, 'err'); return; }
+        if (profile.version !== 1 || profile.type !== 'PLUGIN' || !Array.isArray(profile.knobs) || !Array.isArray(profile.buttons)) {
+            toast('Not a version 1 plugin profile', 'err');
+            return;
+        }
+        if (profile.hash !== hex(state.plugin.hash)) {
+            toast(`Profile is for a different plugin (${profile.hash})`, 'err');
+            return;
+        }
+        if (!confirm(`Overwrite the current plugin's configuration with "${profile.name || opened.filePath}"?`)) return;
+        // Replace: clear configured slots the file doesn't cover, then write the file's entries.
+        const knobIdx = new Set(profile.knobs.map((k) => k.controlIndex));
+        const buttonIdx = new Set(profile.buttons.map((b) => b.controlIndex));
+        for (let i = 0; i < PLUGIN_CONTROL_COUNT; i++) {
+            const k = state.plugin.knob[i];
+            if (k && !k.unconfigured && !knobIdx.has(i)) await call(api.pluginClearKnobConfig, state.plugin.hash, i);
+            const b = state.plugin.button[i];
+            if (b && !b.unconfigured && !buttonIdx.has(i)) await call(api.pluginClearButtonConfig, state.plugin.hash, i);
+        }
+        const loadable = (e) => e && Number.isInteger(e.controlIndex) && e.controlIndex >= 0 && e.controlIndex < PLUGIN_CONTROL_COUNT && typeof e.paramHash === 'string' && Array.isArray(e.stepNames);
+        const withBytes = (e) => ({ ...e, paramHash: hexToBytes(e.paramHash), stepNames: [...e.stepNames, ...Array(16 - e.stepNames.length).fill('')] });
+        for (const k of profile.knobs)
+            if (loadable(k)) await call(api.pluginSetKnobConfig, state.plugin.hash, k.controlIndex, withBytes(k));
+        for (const b of profile.buttons)
+            if (loadable(b)) await call(api.pluginSetButtonConfig, state.plugin.hash, b.controlIndex, withBytes(b));
+        toast('Profile loaded');
+        await reloadConfigs('plugin');
     });
 
     // Maintenance

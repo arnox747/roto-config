@@ -4,6 +4,8 @@
 //
 
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, shell, dialog } from 'electron';
 import { SerialPort } from 'serialport';
@@ -118,6 +120,37 @@ handle('plugin:getButtonConfig', deviceOnly((d, pluginHash, index) => d.pluginGe
 handle('plugin:setButtonConfig', deviceOnly((d, pluginHash, index, config) => d.pluginSetButtonConfig(pluginHash, index, config)));
 handle('plugin:clearKnobConfig', deviceOnly((d, pluginHash, index) => d.pluginClearKnobConfig(pluginHash, index)));
 handle('plugin:clearButtonConfig', deviceOnly((d, pluginHash, index) => d.pluginClearButtonConfig(pluginHash, index)));
+
+//
+// Plugin profile files — JSON export/import (format: roto-control-device-profiles/schema.md)
+//
+
+handle('profile:save', async (_e, defaultName, text) => {
+    const { canceled, filePath } =
+        await dialog.showSaveDialog(mainWindow, {
+            title: 'Save plugin profile',
+            defaultPath: path.join(os.homedir(), 'Documents', defaultName),
+            buttonLabel: 'Save',
+            filters: [{ name: 'JSON Files', extensions: ['json'] }, { name: 'All Files', extensions: ['*'] }],
+        });
+    if (canceled || !filePath) return null;
+    fs.writeFileSync(filePath, text, 'utf8');
+    log(`Profile saved to ${filePath}`);
+    return filePath;
+});
+
+handle('profile:load', async () => {
+    const { canceled, filePaths } =
+        await dialog.showOpenDialog(mainWindow, {
+            title: 'Load plugin profile',
+            buttonLabel: 'Load',
+            filters: [{ name: 'JSON Files', extensions: ['json'] }, { name: 'All Files', extensions: ['*'] }],
+            properties: ['openFile'],
+        });
+    if (canceled || !filePaths.length) return null;
+    log(`Profile loaded from ${filePaths[0]}`);
+    return { filePath: filePaths[0], text: fs.readFileSync(filePaths[0], 'utf8') };
+});
 
 //
 // Dialog windows (small, modal, on demand)

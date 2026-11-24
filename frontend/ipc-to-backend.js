@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld(
         pluginSetButtonConfig: (pluginHash, index, config) => ipcRenderer.invoke('plugin:setButtonConfig', pluginHash, index, config),
         pluginClearKnobConfig: (pluginHash, index) => ipcRenderer.invoke('plugin:clearKnobConfig', pluginHash, index),
         pluginClearButtonConfig: (pluginHash, index) => ipcRenderer.invoke('plugin:clearButtonConfig', pluginHash, index),
+        saveProfile: (defaultName, text) => ipcRenderer.invoke('profile:save', defaultName, text),
+        loadProfile: () => ipcRenderer.invoke('profile:load'),
 
         // DIALOGS
 

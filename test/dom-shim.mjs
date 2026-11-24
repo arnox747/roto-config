@@ -107,7 +107,7 @@ function findById(root, id) {
     return null;
 }
 
-function makeBackend(calls, listeners) {
+function makeBackend(calls, listeners, profiles) {
     const ok = (v) => async () => v;
     const push = (name) => async (...a) => calls.push([name, ...a]);
     const configuredMidiKnob = (si, ci) => ({
@@ -147,6 +147,8 @@ function makeBackend(calls, listeners) {
         pluginSetButtonConfig: push('pluginSetButtonConfig'),
         pluginClearKnobConfig: push('pluginClearKnobConfig'),
         pluginClearButtonConfig: push('pluginClearButtonConfig'),
+        saveProfile: async (name, text) => { calls.push(['saveProfile', name, text]); return name; },
+        loadProfile: async () => { calls.push('loadProfile'); return profiles.length ? profiles.shift() : null; },
         pluginAddPlugin: push('pluginAddPlugin'),
         pluginSetPluginName: push('pluginSetPluginName'),
         pluginClearPlugin: push('pluginClearPlugin'),
@@ -164,7 +166,8 @@ function makeBackend(calls, listeners) {
 export function createShim() {
     const calls = [];
     const listeners = {};
-    const backend = makeBackend(calls, listeners);
+    const profiles = []; // test-injected files for loadProfile (shift order)
+    const backend = makeBackend(calls, listeners, profiles);
     const byId = {};
     const document = {
         getElementById: (id) => {
@@ -197,7 +200,7 @@ export function createShim() {
         mode: async (info) => { for (const cb of listeners['mode'] || []) await cb(info); },
     };
     return {
-        byId, calls, listeners, fire, tick, runFrontend, document, window,
+        byId, calls, listeners, fire, tick, runFrontend, document, window, profiles,
         get state() { return state; },
     };
 }

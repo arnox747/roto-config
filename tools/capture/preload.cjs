@@ -36,6 +36,8 @@ const backend = {
     pluginSetButtonConfig: push('pluginSetButtonConfig'),
     pluginClearKnobConfig: push('pluginClearKnobConfig'),
     pluginClearButtonConfig: push('pluginClearButtonConfig'),
+    saveProfile: async (name, text) => { calls.push(['saveProfile', name, text]); return name; },
+    loadProfile: async () => { calls.push('loadProfile'); return null; },
     pluginAddPlugin: push('pluginAddPlugin'),
     pluginSetPluginName: push('pluginSetPluginName'),
     pluginClearPlugin: push('pluginClearPlugin'),

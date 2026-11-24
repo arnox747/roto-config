@@ -440,3 +440,76 @@ test('swap arrows below the selected switch swap button configs', async () => {
     assert.ok(!shim.calls.find((c) => c[0] === 'pluginSetButtonConfig'), 'nothing to move: both slots empty');
     assert.deepEqual(shim.state.selected, { scope: 'plugin', kind: 'button', index: 2 }, 'selection still follows the move');
 });
+
+//
+// Plugin profile load/save (JSON, roto-control-device-profiles format)
+//
+
+test('saving a plugin profile writes schema-format JSON of the current plugin', async () => {
+    const shim = await connectedPlugin();
+    shim.byId['profile-save'].dispatch('click');
+    await shim.tick();
+    const save = shim.calls.find((c) => c[0] === 'saveProfile');
+    assert.ok(save, 'save dialog invoked');
+    assert.equal(save[1], 'MyPlugin.json', 'default filename from plugin name');
+    const profile = JSON.parse(save[2]);
+    assert.equal(profile.version, 1);
+    assert.equal(profile.type, 'PLUGIN');
+    assert.equal(profile.name, 'MyPlugin');
+    assert.equal(profile.hash, '0102030405060708', 'plugin hash as hex string');
+    assert.equal(profile.knobs.length, 64, 'all shim knobs are configured');
+    assert.equal(profile.buttons.length, 0, 'unconfigured buttons skipped');
+    const k0 = profile.knobs[0];
+    assert.equal(k0.controlIndex, 0);
+    assert.equal(k0.paramHash, '0101010101010101', 'paramHash as hex string');
+    assert.equal(k0.controlName, 'Mix');
+    assert.equal(k0.macroParam, false);
+    assert.equal(k0.hapticIndent1, 255);
+    assert.equal(k0.stepNames.length, 16);
+});
+
+test('loading a plugin profile replaces the current plugin configuration', async () => {
+    const shim = await connectedPlugin();
+    shim.profiles.push({ filePath: 'p.json', text: JSON.stringify({
+        version: 1, type: 'PLUGIN', name: 'MyPlugin', hash: '0102030405060708',
+        knobs: [{ controlIndex: 3, mappedParam: 7, paramHash: 'a1b2c3d4e5f60708', macroParam: false, minValue: 1, maxValue: 100, controlName: 'Loaded', colorScheme: 2, hapticMode: 1, hapticIndent1: 64, hapticIndent2: 255, hapticSteps: 4, stepNames: ['a', 'b'] }],
+        buttons: [{ controlIndex: 1, mappedParam: 8, paramHash: '0102030405060708', minValue: 0, maxValue: 127, controlName: 'Btn', colorScheme: 3, ledOnColor: 4, ledOffColor: 5, hapticMode: 0, hapticSteps: 0, stepNames: [] }],
+    }) });
+    shim.byId['profile-load'].dispatch('click');
+    await shim.tick();
+    const hash = [1, 2, 3, 4, 5, 6, 7, 8];
+    const setK = shim.calls.find((c) => c[0] === 'pluginSetKnobConfig');
+    assert.ok(setK, 'file knob written');
+    assert.deepEqual(setK[1], hash);
+    assert.equal(setK[2], 3, 'knob at the file controlIndex');
+    assert.deepEqual(setK[3].paramHash, [0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07, 0x08], 'paramHash hex → bytes');
+    assert.equal(setK[3].controlName, 'Loaded');
+    assert.equal(setK[3].stepNames.length, 16, 'stepNames padded to 16');
+    assert.equal(setK[3].stepNames[0], 'a');
+    const setB = shim.calls.find((c) => c[0] === 'pluginSetButtonConfig');
+    assert.ok(setB && setB[2] === 1, 'file button written');
+    // Replace semantics: the other 63 configured knobs and all 64 buttons get cleared.
+    const clearedK = shim.calls.filter((c) => c[0] === 'pluginClearKnobConfig');
+    assert.equal(clearedK.length, 63, 'configured knobs not in the file are cleared');
+    assert.ok(!clearedK.find((c) => c[2] === 3), 'knob 3 not cleared (file covers it)');
+    assert.equal(shim.calls.filter((c) => c[0] === 'pluginClearButtonConfig').length, 0, 'unconfigured buttons have nothing to clear');
+    assert.ok(shim.calls.filter((c) => c[0] === 'pluginGetKnobConfig').length > 64, 'configs reloaded after import');
+});
+
+test('loading a profile for a different plugin is rejected', async () => {
+    const shim = await connectedPlugin();
+    shim.profiles.push({ filePath: 'other.json', text: JSON.stringify({
+        version: 1, type: 'PLUGIN', name: 'Other', hash: 'ffffffffffffffff',
+        knobs: [{ controlIndex: 0, mappedParam: 1, paramHash: '0000000000000000', controlName: 'X', stepNames: [] }],
+        buttons: [],
+    }) });
+    shim.byId['profile-load'].dispatch('click');
+    await shim.tick();
+    assert.ok(!shim.calls.find((c) => c[0] === 'pluginSetKnobConfig'), 'no writes for a mismatched hash');
+    assert.ok(!shim.calls.find((c) => c[0] === 'pluginClearKnobConfig'), 'no clears for a mismatched hash');
+
+    shim.profiles.push({ filePath: 'bad.json', text: '{not json' });
+    shim.byId['profile-load'].dispatch('click');
+    await shim.tick();
+    assert.ok(!shim.calls.find((c) => c[0] === 'pluginSetKnobConfig'), 'invalid JSON rejected');
+});
