@@ -549,3 +549,25 @@ test('mismatched plugin profile offers cancel or overwrite', async () => {
     await shim.tick();
     assert.ok(!shim.calls.slice(before).find((c) => c[0] === 'pluginSetKnobConfig'), 'invalid JSON rejected');
 });
+
+test('overwriting an already-stored plugin clears it before re-adding (no duplicate entry)', async () => {
+    const shim = await connectedPlugin();
+    shim.pluginGet.result = { unconfigured: false, pluginName: 'Old Version' }; // hash already on the device
+    shim.profiles.push({ filePath: 'other.json', text: JSON.stringify({
+        version: 1, type: 'PLUGIN', name: 'Other', hash: 'ffffffffffffffff',
+        knobs: [{ controlIndex: 2, mappedParam: 1, paramHash: '0000000000000000', controlName: 'X', stepNames: [] }],
+        buttons: [],
+    }) });
+    shim.byId['profile-load'].dispatch('click');
+    await shim.tick();
+    shim.document.body.querySelector('.modal-overlay').querySelectorAll('.modal-btn')[1].dispatch('click'); // Overwrite
+    await shim.tick();
+    const sameHash = (h, ref) => JSON.stringify(h) === JSON.stringify(ref);
+    const clearAt = shim.calls.findIndex((c) => c[0] === 'pluginClearPlugin');
+    const addAt = shim.calls.findIndex((c) => c[0] === 'pluginAddPlugin');
+    assert.ok(clearAt !== -1, 'stored plugin cleared before re-add');
+    assert.ok(addAt !== -1 && clearAt < addAt, 'clear ordered before add — one entry per hash');
+    const current = [1, 2, 3, 4, 5, 6, 7, 8];
+    const touch = (c) => ['pluginSetKnobConfig', 'pluginClearKnobConfig', 'pluginSetButtonConfig', 'pluginClearButtonConfig'].includes(c[0]) && sameHash(c[1], current);
+    assert.ok(!shim.calls.find(touch), 'current plugin untouched by an overwrite of a different hash');
+});

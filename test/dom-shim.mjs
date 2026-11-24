@@ -107,7 +107,7 @@ function findById(root, id) {
     return null;
 }
 
-function makeBackend(calls, listeners, profiles) {
+function makeBackend(calls, listeners, profiles, pluginGet) {
     const ok = (v) => async () => v;
     const push = (name) => async (...a) => calls.push([name, ...a]);
     const configuredMidiKnob = (si, ci) => ({
@@ -139,7 +139,7 @@ function makeBackend(calls, listeners, profiles) {
         midiClearKnobConfig: push('midiClearKnobConfig'),
         midiClearButtonConfig: push('midiClearButtonConfig'),
         pluginGetCurrentPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
-        pluginGetPlugin: ok({ unconfigured: true }),
+        pluginGetPlugin: async (h) => { calls.push(['pluginGetPlugin', h]); return pluginGet.result; },
         pluginGetFirstPlugin: ok({ pluginHash: PLUGIN_HASH, pluginName: 'MyPlugin', pluginType: 0 }),
         pluginGetNextPlugin: ok({ pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Other', pluginType: 0 }),
         pluginGetKnobConfig: async (h, ci) => { calls.push(['pluginGetKnobConfig', h, ci]); return pluginKnob(h, ci); },
@@ -168,7 +168,8 @@ export function createShim() {
     const calls = [];
     const listeners = {};
     const profiles = []; // test-injected files for loadProfile (shift order)
-    const backend = makeBackend(calls, listeners, profiles);
+    const pluginGet = { result: { unconfigured: true } }; // mutable per-test
+    const backend = makeBackend(calls, listeners, profiles, pluginGet);
     const byId = {};
     const document = {
         getElementById: (id) => {
@@ -202,7 +203,7 @@ export function createShim() {
         mode: async (info) => { for (const cb of listeners['mode'] || []) await cb(info); },
     };
     return {
-        byId, calls, listeners, fire, tick, runFrontend, document, window, profiles,
+        byId, calls, listeners, fire, tick, runFrontend, document, window, profiles, pluginGet,
         get state() { return state; },
     };
 }
