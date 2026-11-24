@@ -186,7 +186,7 @@ function showInputDialog(page, width, height, config) {
 }
 
 handle('dialog:textInput', (_e, message, defaultValue) => showInputDialog('dialog-text-input', 480, 220, { message, defaultValue }));
-handle('dialog:colorPicker', (_e, message, defaultColor) => showInputDialog('dialog-color-picker', 480, 340, { message, defaultColor }));
+handle('dialog:colorPicker', (_e, message, defaultColor) => showInputDialog('dialog-color-picker', 480, 310, { message, defaultColor }));
 handle('dialog:notePicker', (_e, message) => showInputDialog('dialog-note-picker', 480, 460, { message }));
 handle('dialogGetConfig', (e) => dialogState.get(e.sender.id)?.config ?? null);
 handle('dialogCancel', (e) => BrowserWindow.fromWebContents(e.sender)?.close());

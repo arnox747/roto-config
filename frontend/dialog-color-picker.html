@@ -4,46 +4,40 @@
     <meta charset="utf-8">
     <title>Color picker</title>
     <style>
-        body { font: 14px system-ui, sans-serif; background: #23262e; color: #e8e8ea; margin: 0; padding: 20px; }
-        #message { margin-bottom: 14px; font-weight: 600; }
+        body { font: 14px system-ui, sans-serif; background: #23262e; color: #e8e8ea; margin: 0; padding: 20px 20px 0; }
+        #message { margin-bottom: 28px; font-weight: 600; padding-right: 32px; }
         #grid { display: grid; grid-template-columns: repeat(14, 1fr); gap: 5px; }
         .swatch { height: 28px; border-radius: 4px; border: 2px solid #333740; cursor: pointer; }
         .swatch.selected { border-color: #ffffff; box-shadow: 0 0 0 2px #4f8cff; }
-        .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-        button { font: inherit; padding: 7px 16px; border-radius: 6px; border: 1px solid #333740; background: #14161b; color: #e8e8ea; cursor: pointer; }
-        button.primary { background: #4f8cff; border-color: #4f8cff; color: #fff; }
+        #close { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; padding: 0; font: inherit; line-height: 1; border-radius: 4px; border: 1px solid #333740; background: #14161b; color: #e8e8ea; cursor: pointer; }
+        #close:hover { background: #333740; }
     </style>
 </head>
 <body>
+    <button id="close" title="Close (Esc)">×</button>
     <div id="message">—</div>
     <div id="grid"></div>
-    <div class="buttons">
-        <button id="cancel">Cancel</button>
-        <button id="ok" class="primary">OK</button>
-    </div>
     <script src="color-schemes.js"></script>
     <script>
         // Swatches are the device's own 83-entry palette; index = device value.
+        // Picking a swatch is final: it applies the color and closes in one click.
         const config = window.backend.dialogGetConfig() || {};
         document.getElementById('message').textContent = config.message || '';
-        let selected = (typeof config.defaultColor === 'number' && config.defaultColor >= 0 && config.defaultColor < COLOR_SCHEMES.length)
+        const current = (typeof config.defaultColor === 'number' && config.defaultColor >= 0 && config.defaultColor < COLOR_SCHEMES.length)
             ? config.defaultColor : 0;
 
         const grid = document.getElementById('grid');
         COLOR_SCHEMES.forEach((c, i) => {
             const swatch = document.createElement('div');
-            swatch.className = 'swatch' + (i === selected ? ' selected' : '');
+            swatch.className = 'swatch' + (i === current ? ' selected' : '');
             swatch.style.background = c.bgColor;
             swatch.title = `Color ${i} (${c.bgColor})`;
-            swatch.addEventListener('click', () => {
-                selected = i;
-                grid.querySelectorAll('.swatch').forEach((s, j) => s.classList.toggle('selected', j === i));
-            });
+            swatch.addEventListener('click', () => window.backend.dialogOk(i));
             grid.appendChild(swatch);
         });
 
-        document.getElementById('ok').addEventListener('click', () => window.backend.dialogOk(selected));
-        document.getElementById('cancel').addEventListener('click', () => window.backend.dialogCancel());
+        document.getElementById('close').addEventListener('click', () => window.backend.dialogCancel());
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.backend.dialogCancel(); });
     </script>
 </body>
 </html>
