@@ -2,7 +2,7 @@
 
 A companion app for the **Roto Control** — a clean re-implementation of the
 shipped **ROTO-SETUP** application: same device protocol, same firmware
-flash flow, same feature set, own code.
+flash flow, the same core feature set, plus a few extras (below), own code.
 
 ## Relationship to ROTO-SETUP
 
@@ -26,6 +26,27 @@ SVG control geometry from the original app, so knobs, displays and switches
 line up with the artwork. Click a knob or button on the device to edit that
 control's configuration; the config editor beside it is functionally
 equivalent (not pixel-identical) to the shipped editor.
+
+## Features beyond ROTO-SETUP
+
+Things the shipped app can't do:
+
+- **Browse and edit any stored plugin.** The "Show plugins" pane enumerates
+every plugin stored on the device (its stored config is read by plugin
+hash, so the DAW isn't involved). The shipped app can only edit whichever
+plugin the DAW happens to be holding. The DAW-current plugin is badged
+"current" in the list.
+- **Browse and switch MIDI setups.** "Show setups" lists all 32 setups;
+picking one re-targets the editor *and* switches the physical device to it
+(`MIDI_SET_SETUP` — a protocol command the shipped app never sends; its UI
+sees only the current setup, plus rename).
+- **One-click color picker.** Clicking a swatch applies the color and closes
+the dialog (× or Esc cancels); the shipped picker needs a second click on
+OK.
+
+Where the shipped app still leads: `File → Export All` (bulk JSON export of
+every configuration) and the Ableton Live user-library integration have no
+equivalent here yet.
 
 ## Requirements
 
