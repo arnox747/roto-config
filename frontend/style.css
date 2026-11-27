@@ -196,10 +196,14 @@ button.danger:hover:not(:disabled) { border-color: var(--err); color: var(--err)
 .tpl-num { color: var(--text-dim); flex-shrink: 0; }
 .tpl-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; border: 1px solid rgba(255, 255, 255, 0.3); display: inline-block; }
 .tpl-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tpl-scope { color: var(--text-dim); font-size: 9px; flex-shrink: 0; }
 .tpl-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tpl-type { color: var(--accent); font-weight: 600; }
 .tpl-led { display: flex; align-items: center; gap: 3px; }
 .tpl-empty { font-style: italic; }
+
+.tpl-actions { display: flex; gap: 8px; margin-top: 8px; }
+.tpl-actions button { flex: 1; }
 
 /* ---- config form ---- */
 

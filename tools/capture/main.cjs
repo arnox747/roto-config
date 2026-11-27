@@ -16,15 +16,22 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(__dirname, '..', '..', 'frontend', 'index.html'));
     await new Promise((r) => setTimeout(r, 2500)); // let connect + renders settle
     await win.webContents.executeJavaScript(`
-        document.querySelector('#plugin-list-btn').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        true;
-    `);
-    await new Promise((r) => setTimeout(r, 300));
-    await win.webContents.executeJavaScript(`
-        const entries = document.querySelectorAll('#plugin-list .pl-entry');
-        entries[entries.length - 1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        document.querySelector('#tab-plugin').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        // Seed the template library (backend starts in PLUGIN mode, so the
+        // live knob is a plugin one; the MIDI entries are synthetic).
+        state.templates.knob[0] = { scope: 'plugin', config: structuredClone(state.plugin.knob[0]) };
+        state.templates.knob[1] = { scope: 'midi', config: {
+            type: 'MIDI', setupIndex: 0, controlIndex: 0, controlMode: 0, controlChannel: 1,
+            controlParam: 7, nrpnAddress: 0, minValue: 0, maxValue: 127, controlName: 'Cutoff',
+            colorScheme: 2, hapticMode: 1, hapticIndent1: 25, hapticIndent2: 128, hapticSteps: 8,
+            stepNames: Array(16).fill(''),
+        } };
+        state.templates.button[1] = { scope: 'midi', config: {
+            type: 'MIDI', controlName: 'Tap', colorScheme: 3, hapticMode: 1,
+            minValue: 0, maxValue: 1, ledOnColor: 1, ledOffColor: 70,
+        } };
         document.querySelector('#encoder_0 .knob').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.querySelector('#templates .template-cell[data-kind="knob"][data-index="0"]')
+            .dispatchEvent(new MouseEvent('click', { bubbles: true }));
         true;
     `);
     await new Promise((r) => setTimeout(r, 300));
@@ -35,6 +42,9 @@ app.whenReady().then(async () => {
         (() => {
             const svg = document.querySelector('#device svg');
             const out = { hasSvg: !!svg };
+        const ta = document.getElementById('tpl-actions');
+        out.actionsVisible = !!(ta && ta.style.display !== 'none');
+        out.actionsText = ta ? [...ta.querySelectorAll('button')].map((b) => b.textContent) : null;
             if (svg) {
                 out.children = [...svg.children].map((c) => c.tagName + (c.id ? '#' + c.id : '') + (c.getAttribute && c.getAttribute('class') ? '.' + c.getAttribute('class') : ''));
                 out.svgOuterStart = svg.outerHTML.slice(0, 300);
