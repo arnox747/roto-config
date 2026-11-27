@@ -10,7 +10,8 @@
     "test": "node --test test/",
     "start": "electron .",
     "icon": "electron tools/icon/main.cjs",
-    "build:mac": "electron-builder --mac"
+    "build:mac": "electron-builder --mac",
+    "build:mac:local": "electron-builder --mac --config.mac.notarize=false"
   },
   "build": {
     "appId": "com.catray.roto-config",

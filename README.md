@@ -104,9 +104,48 @@ automatically.
 
 An unsigned (ad-hoc only) build is treated as revoked by Gatekeeper and
 **the app bundle gets deleted** — on macOS 26+ a copy dropped into
-/Applications will vanish after launch. To produce a trustworthy,
-distributable build the app must be signed with a Developer ID certificate
-and notarized with Apple:
+/Applications will vanish after launch. You need one of two signing paths:
+
+#### Path A — local self-signed cert (this machine only, free)
+
+A self-signed cert lives in this repo (`build/roto-cs-cert.pem` /
+`build/roto-cs.p12`, password `roto`, CN `roto-config Local Build`,
+valid to 2036). It makes the app survive on *this* Mac; it cannot be
+notarized and is meaningless on any other machine.
+
+One-time setup (already done on the dev machine):
+
+```sh
+# trust the cert in the system keychain (needs admin password)
+sudo security add-trusted-cert -d -r trustRoot \
+  -k /Library/Keychains/System.keychain build/roto-cs-cert.pem
+```
+
+…or in Keychain Access: open `build/roto-cs-cert.pem`, double-click the
+cert, expand **Trust**, set "When using this certificate" → **Always Trust**.
+
+Then every build:
+
+```sh
+export CSC_LINK="$(base64 -i build/roto-cs.p12)"
+export CSC_KEY_PASSWORD=roto
+npm run build:mac:local     # = electron-builder --mac --config.mac.notarize=false
+```
+
+electron-builder refuses to sign with an untrusted identity
+(`CSSMERR_TP_NOT_TRUSTED`), so the trust step must precede the first build.
+Note: the P12 is exported in legacy PKCS#12 form (RC2/SHA1) — `security`
+import on Apple's keychains cannot parse AES/PBKDF2 P12s, so keep it that
+way if you re-export. Verify success by copying the app to /Applications,
+launching it, and confirming it's still there after a few minutes
+(`spctl -a -t exec` may still print `rejected` — that CLI assessment is
+stricter than the actual launch path; bundle survival is the test that
+matters).
+
+#### Path B — Developer ID + notarization (distributable)
+
+To produce a trustworthy, distributable build the app must be signed with
+a Developer ID certificate and notarized with Apple:
 
 1. Apple Developer account (https://developer.apple.com, $99/yr) and a
    **Developer ID Application** certificate.
