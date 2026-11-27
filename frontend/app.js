@@ -482,16 +482,19 @@ function renderList() {
     for (let i = 0; i < items.length; i++) {
         const it = items[i];
         // MIDI: one target (state.midi.setupIndex) — it is both the editor
-        // target and the device's current setup. Plugins: the editor target
-        // (highlight) may differ from the DAW-current one (badge).
+        // target and the device's current setup, so it gets the "current"
+        // badge. Plugins: the DAW's current one gets a "DAW" badge; the
+        // editor target (which may differ) gets only the selection
+        // rectangle, so two entries never both claim "current".
         const isTarget = midi
             ? it.setupIndex === state.midi.setupIndex
             : state.plugin.hash && hex(it.pluginHash) === hex(state.plugin.hash);
         const isDawCurrent = !midi && state.dawPluginHash && hex(it.pluginHash) === hex(state.dawPluginHash);
+        const badge = midi ? (isTarget ? 'current' : null) : (isDawCurrent ? 'DAW' : null);
         const body = el('div', { class: 'pl-body' },
             el('div', { class: 'pl-name' },
                 midi ? (it.setupName || `Setup ${it.setupIndex + 1}`) : (it.pluginName || hex(it.pluginHash)),
-                isTarget || isDawCurrent ? el('span', { class: 'pl-badge' }, 'current') : null),
+                badge ? el('span', { class: 'pl-badge' }, badge) : null),
             el('div', { class: midi ? 'pl-hash' : 'pl-hash pl-hash-indented' }, midi ? String(it.setupIndex + 1) : hex(it.pluginHash)));
         const entry = el('div', { class: 'pl-entry' + (isTarget ? ' selected' : '') + (midi ? '' : ' numbered') },
             midi ? null : el('span', { class: 'pl-num' }, String(i + 1)),

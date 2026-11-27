@@ -614,8 +614,8 @@ test('plugin list pane enumerates stored plugins, retargets the editor, and clos
     const entries = pane.querySelectorAll('.pl-entry');
     assert.equal(entries.length, 2, 'both stored plugins listed');
     assert.match(entries[0].textContent, /MyPlugin/);
-    assert.match(entries[0].textContent, /current/, 'DAW-current plugin badged');
-    assert.ok(!/current/.test(entries[1].textContent), 'other plugin not badged');
+    assert.equal(entries[0].querySelector('.pl-badge')?.textContent, 'DAW', 'DAW-current plugin tagged DAW');
+    assert.ok(!entries[1].querySelector('.pl-badge'), 'other plugin not badged');
     assert.match(entries[1].textContent, /0909090909090909/, 'hash shown');
     assert.equal(entries[0].querySelector('.pl-num').textContent, '1', 'first plugin numbered 1');
     assert.equal(entries[1].querySelector('.pl-num').textContent, '2', 'second plugin numbered 2');
@@ -637,6 +637,25 @@ test('plugin list pane enumerates stored plugins, retargets the editor, and clos
     pane.querySelector('.pl-close').dispatch('click');
     await shim.tick();
     assert.equal(pane.style.display, 'none', 'pane hidden after close');
+});
+
+test('selecting a non-DAW plugin shows only the selection rectangle, not a second badge', async () => {
+    const shim = await connectedPlugin();
+    shim.pluginIter.entries = [
+        { pluginHash: [1, 2, 3, 4, 5, 6, 7, 8], pluginName: 'MyPlugin', pluginType: 0 },
+        { pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Vintage Delay', pluginType: 0 },
+    ];
+    shim.byId['plugin-list-btn'].dispatch('click');
+    await shim.tick();
+    const pane = shim.byId['plugin-list'];
+    pane.querySelectorAll('.pl-entry')[1].dispatch('click'); // select the non-DAW plugin
+    await shim.tick();
+
+    const entries = pane.querySelectorAll('.pl-entry');
+    assert.match(entries[1].className, /selected/, 'selected entry highlighted');
+    assert.ok(!entries[1].querySelector('.pl-badge'), 'selected non-DAW plugin carries no badge');
+    assert.equal(entries[0].querySelector('.pl-badge')?.textContent, 'DAW', 'DAW plugin keeps its DAW tag');
+    assert.equal(pane.querySelectorAll('.pl-badge').length, 1, 'exactly one badge in the list');
 });
 
 test('selecting a different plugin clears the previous plugin\'s control selection', async () => {
