@@ -87,6 +87,55 @@ With no device connected the app opens normally, shows
 >
 > (or install on a non-managed machine, where no re-signing is needed)
 
+## Build the macOS app
+
+```sh
+npm run icon        # renders build/icon-1024.png via Electron (then rebuild
+                    # build/icon.icns with sips/iconutil if the artwork changes)
+npm run build:mac   # electron-builder -> dist/roto-config-<ver>-arm64.dmg + .zip
+```
+
+The packaged app reads `firmware/` from `Contents/Resources` (handled by
+`firmware-manager.mjs`'s packaged-mode path), and the native `serialport`/
+`usb` modules are rebuilt for Electron's ABI and unpacked from the asar
+automatically.
+
+### Code signing (required on modern macOS)
+
+An unsigned (ad-hoc only) build is treated as revoked by Gatekeeper and
+**the app bundle gets deleted** — on macOS 26+ a copy dropped into
+/Applications will vanish after launch. To produce a trustworthy,
+distributable build the app must be signed with a Developer ID certificate
+and notarized with Apple:
+
+1. Apple Developer account (https://developer.apple.com, $99/yr) and a
+   **Developer ID Application** certificate.
+2. Export the cert + key as a `.p12`, base64-encode it, and provide:
+
+   ```sh
+   export CSC_LINK="$(base64 -i roto-config.p12)"   # or a file:// URL
+   export CSC_KEY_PASSWORD="export-password"
+   export CSC_NAME="Developer ID Application: Name (TEAMID)"
+   ```
+
+3. For notarization (the config has `mac.notarize: true`):
+
+   ```sh
+   export APPLE_ID="you@example.com"
+   export APPLE_APP_SPECIFIC_PASSWORD="xxxx-xxxx-xxxx-xxxx"
+   export APPLE_TEAM_ID="TEAMID"
+   npm run build:mac
+   ```
+
+   Until notarization credentials exist, skip that step with
+   `npm run build:mac -- --config.mac.notarize=false` — the result is
+   Developer-ID-signed and opens after a one-time Privacy & Security
+   approval, but is not notarized.
+
+`build/entitlements.mac.plist` carries the hardened-runtime entitlements
+(JIT for V8, and library-validation off for the ad-hoc-signed native
+modules). Dev mode (`npx electron .`) is unaffected by all of the above.
+
 ## Project layout
 
 ```

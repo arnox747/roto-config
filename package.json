@@ -4,10 +4,40 @@
   "version": "0.1.0",
   "description": "Clean-source companion app for the Melbourne Instruments Roto Control",
   "main": "backend/main.mjs",
+  "author": "roto-config",
   "type": "module",
   "scripts": {
     "test": "node --test test/",
-    "start": "electron ."
+    "start": "electron .",
+    "icon": "electron tools/icon/main.cjs",
+    "build:mac": "electron-builder --mac"
+  },
+  "build": {
+    "appId": "com.catray.roto-config",
+    "productName": "roto-config",
+    "files": [
+      "backend/**",
+      "frontend/**",
+      "package.json"
+    ],
+    "extraResources": [
+      { "from": "firmware", "to": "firmware" }
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "mac": {
+      "category": "public.app-category.music",
+      "icon": "build/icon.icns",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": true
+    }
   },
   "license": "MIT",
   "dependencies": {
@@ -15,7 +45,8 @@
     "usb": "^2.14.0"
   },
   "devDependencies": {
-    "electron": "^31.0.0"
+    "electron": "^31.0.0",
+    "electron-builder": "^26.18.0"
   },
   "allowScripts": {
     "electron@31.7.7": true,

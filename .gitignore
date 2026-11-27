@@ -1,4 +1,5 @@
 node_modules/
 .superpowers/
 capture-out.png
+dist/
 capture-out.png
