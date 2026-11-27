@@ -38,12 +38,13 @@ const cells = (shim, kind) => tpl(shim).querySelectorAll('.template-cell')
     .filter((c) => c.getAttribute('data-kind') === kind);
 const toasts = (shim) => shim.byId['toasts'].textContent;
 
-const midiKnobCfg = (name) => ({
+// The shape a MIDI knob template is stored in: no control name and no
+// step names — those are unique to each control.
+const storedMidiKnob = {
     type: 'MIDI', setupIndex: 0, controlIndex: 3, controlMode: 0, controlChannel: 1,
-    controlParam: 7, nrpnAddress: 0, minValue: 0, maxValue: 127, controlName: name,
+    controlParam: 7, nrpnAddress: 0, minValue: 0, maxValue: 127,
     colorScheme: 2, hapticMode: 1, hapticIndent1: 25, hapticIndent2: 128, hapticSteps: 8,
-    stepNames: Array(16).fill(''),
-});
+};
 
 test('buildTemplates creates two rows of 8 empty, disabled cells', async () => {
     const shim = await connectedMidi();
@@ -63,11 +64,10 @@ test('buildTemplates creates two rows of 8 empty, disabled cells', async () => {
 
 test('a knob template renders its stored attributes', async () => {
     const shim = await connectedMidi();
-    shim.state.templates.knob[2] = { scope: 'midi', config: midiKnobCfg('Filter') };
+    shim.state.templates.knob[2] = { scope: 'midi', config: { ...storedMidiKnob } };
     dev(shim).querySelector('#encoder_0 .knob').dispatch('click'); // triggers render
     const cell = cells(shim, 'knob')[2];
     const text = cell.textContent;
-    assert.ok(text.includes('Filter'), 'control name');
     assert.ok(text.includes('STEP'), 'haptic type name');
     assert.ok(text.includes('min 0  max 127'), 'min/max');
     assert.ok(text.includes('8 steps'), 'step count');
@@ -81,7 +81,7 @@ test('indents of 255 render as off', async () => {
     const shim = await connectedMidi();
     shim.state.templates.knob[0] = {
         scope: 'midi',
-        config: { ...midiKnobCfg('Trim'), hapticMode: 0, hapticIndent1: 255, hapticIndent2: 255, hapticSteps: 0 },
+        config: { ...storedMidiKnob, hapticMode: 0, hapticIndent1: 255, hapticIndent2: 255, hapticSteps: 0 },
     };
     dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
     const text = cells(shim, 'knob')[0].textContent;
@@ -95,14 +95,12 @@ test('a button template renders LCD and LED on/off colors plus type', async () =
         scope: 'midi',
         config: {
             type: 'MIDI', setupIndex: 0, controlIndex: 4, controlMode: 0, controlChannel: 1,
-            controlParam: 66, nrpnAddress: 0, minValue: 0, maxValue: 1, controlName: 'Tap',
+            controlParam: 66, nrpnAddress: 0, minValue: 0, maxValue: 1,
             colorScheme: 3, hapticMode: 1, hapticSteps: 2, ledOnColor: 1, ledOffColor: 70,
-            stepNames: Array(16).fill(''),
         },
     };
     dev(shim).querySelector('#switch_4 .button').dispatch('click');
     const cell = cells(shim, 'button')[0];
-    assert.ok(cell.textContent.includes('Tap'), 'control name');
     assert.ok(cell.textContent.includes('TOGGLE'), 'haptic type name');
     const led = cell.querySelector('.tpl-led');
     assert.ok(led, 'LED line present');
@@ -144,6 +142,7 @@ test('clicking a template selects it; clicking again deselects it', async () => 
     assert.ok(cells(shim, 'knob')[2].classList.contains('selected'), 'cell highlighted');
     assert.equal(tplBtn(shim, '#tpl-save').textContent, 'Save control → template 3', 'save label');
     assert.equal(tplBtn(shim, '#tpl-apply').textContent, 'Apply template 3 → control', 'apply label');
+    assert.equal(tplBtn(shim, '#tpl-apply').disabled, true, 'apply disabled while the slot is empty');
     cells(shim, 'knob')[2].dispatch('click');
     assert.equal(shim.state.selectedTemplate, null, 'deselected');
     assert.ok(!cells(shim, 'knob')[2].classList.contains('selected'));
@@ -192,22 +191,36 @@ test('disconnect clears the template selection', async () => {
         assert.ok(!c.classList.contains('enabled') && !c.classList.contains('selected'));
 });
 
-test('save control → template stores a deep copy of the config', async () => {
+test('save control → template stores the config without name or step names', async () => {
     const shim = await connectedMidi();
-    dev(shim).querySelector('#encoder_0 .knob').dispatch('click'); // knob 0: configured 'Knob A'
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click'); // knob 1: configured 'Knob A'
     cells(shim, 'knob')[1].dispatch('click');
     tplBtn(shim, '#tpl-save').dispatch('click');
     const entry = shim.state.templates.knob[1];
     assert.ok(entry, 'template 2 filled');
     assert.equal(entry.scope, 'midi');
-    assert.deepEqual(entry.config, shim.state.midi.knob[0], 'full config copy');
-    // The copy is independent: mutating it must not touch the device state.
-    entry.config.stepNames[0] = 'mutated';
-    entry.config.controlName = 'mutated';
-    assert.equal(shim.state.midi.knob[0].stepNames[0], '', 'stepNames not shared');
-    assert.equal(shim.state.midi.knob[0].controlName, 'Knob A', 'source untouched');
+    assert.ok(!('controlName' in entry.config), 'control name not stored');
+    assert.ok(!('stepNames' in entry.config), 'step names not stored');
+    const expected = { ...shim.state.midi.knob[0] };
+    delete expected.controlName;
+    delete expected.stepNames;
+    assert.deepEqual(entry.config, expected, 'the rest of the config copied');
     assert.ok(toasts(shim).includes('Saved knob 1 → template 2'), 'confirmation toast');
-    assert.ok(cells(shim, 'knob')[1].textContent.includes('Knob A'), 'cell now shows the stored config');
+    assert.equal(tplBtn(shim, '#tpl-apply').disabled, false, 'apply enabled now that the slot holds a config');
+});
+
+test('saving a plugin control deep-copies the paramHash', async () => {
+    const shim = await connectedPlugin();
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
+    cells(shim, 'knob')[1].dispatch('click');
+    tplBtn(shim, '#tpl-save').dispatch('click');
+    const entry = shim.state.templates.knob[1];
+    assert.equal(entry.scope, 'plugin');
+    assert.ok(!('controlName' in entry.config) && !('stepNames' in entry.config),
+        'name and step names not stored');
+    // The copy is independent: mutating it must not touch the device state.
+    entry.config.paramHash[0] = 99;
+    assert.equal(shim.state.plugin.knob[0].paramHash[0], 1, 'paramHash not shared');
 });
 
 test('saving an unconfigured control into a template is refused', async () => {
@@ -219,25 +232,40 @@ test('saving an unconfigured control into a template is refused', async () => {
     assert.ok(toasts(shim).includes('no configuration to save'));
 });
 
-test('apply template → control writes through midiSetKnobConfig', async () => {
+test('apply template → control writes the template but keeps the target name', async () => {
     const shim = await connectedMidi();
-    shim.state.templates.knob[1] = { scope: 'midi', config: midiKnobCfg('From Tpl') };
-    dev(shim).querySelector('#encoder_3 .knob').dispatch('click'); // unconfigured target
+    shim.state.templates.knob[1] = { scope: 'midi', config: { ...storedMidiKnob } };
+
+    // Configured target: the template's values apply, its own name rides along.
+    dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
     cells(shim, 'knob')[1].dispatch('click');
     tplBtn(shim, '#tpl-apply').dispatch('click');
     await shim.tick();
-    const save = shim.calls.find((c) => c[0] === 'midiSetKnobConfig');
+    let save = shim.calls.find((c) => c[0] === 'midiSetKnobConfig');
     assert.ok(save, 'midiSetKnobConfig was called');
     assert.equal(save[1], 0, 'setup index');
-    assert.equal(save[2], 3, 'control index');
-    assert.equal(save[3].controlName, 'From Tpl', 'template config sent');
-    assert.deepEqual(save[3].stepNames, midiKnobCfg('From Tpl').stepNames);
+    assert.equal(save[2], 0, 'control index');
+    assert.equal(save[3].colorScheme, 2, 'template values written');
+    assert.equal(save[3].hapticSteps, 8, 'template values written');
+    assert.equal(save[3].controlName, 'Knob A', 'target keeps its own name');
+    assert.deepEqual(save[3].stepNames, Array(16).fill(''), 'target step names carried');
     assert.ok(toasts(shim).includes('Saved'), 'save toast');
+
+    // Unconfigured target: it has no name of its own, so an empty one is written.
+    dev(shim).querySelector('#encoder_3 .knob').dispatch('click');
+    tplBtn(shim, '#tpl-apply').dispatch('click');
+    await shim.tick();
+    const saves = shim.calls.filter((c) => c[0] === 'midiSetKnobConfig');
+    assert.equal(saves.length, 2, 'second write for knob 4');
+    save = saves[1];
+    assert.equal(save[2], 3, 'control index');
+    assert.equal(save[3].controlName, '', 'unconfigured target gets an empty name');
+    assert.deepEqual(save[3].stepNames, Array(16).fill(''));
 });
 
 test('applying a MIDI template to a plugin control is refused', async () => {
     const shim = await connectedMidi();
-    shim.state.templates.knob[0] = { scope: 'midi', config: midiKnobCfg('MIDI only') };
+    shim.state.templates.knob[0] = { scope: 'midi', config: { ...storedMidiKnob } };
     await shim.fire.mode({ mode: 'PLUGIN' });
     await shim.tick();
     dev(shim).querySelector('#encoder_0 .knob').dispatch('click'); // now a plugin knob
@@ -253,8 +281,7 @@ test('apply template → plugin control writes through pluginSetKnobConfig', asy
     const cfg = {
         type: 'PLUGIN', pluginHash: [1, 2, 3, 4, 5, 6, 7, 8], controlIndex: 1, mappedParam: 9,
         paramHash: [1, 1, 1, 1, 1, 1, 1, 1], macroParam: true, minValue: 0, maxValue: 16383,
-        controlName: 'Plugged', colorScheme: 4, hapticMode: 0, hapticIndent1: 255,
-        hapticIndent2: 255, hapticSteps: 0, stepNames: Array(16).fill(''),
+        colorScheme: 4, hapticMode: 0, hapticIndent1: 255, hapticIndent2: 255, hapticSteps: 0,
     };
     shim.state.templates.knob[0] = { scope: 'plugin', config: cfg };
     dev(shim).querySelector('#encoder_1 .knob').dispatch('click');
@@ -264,7 +291,8 @@ test('apply template → plugin control writes through pluginSetKnobConfig', asy
     const save = shim.calls.find((c) => c[0] === 'pluginSetKnobConfig');
     assert.ok(save, 'pluginSetKnobConfig was called');
     assert.equal(save[2], 1, 'control index');
-    assert.equal(save[3].controlName, 'Plugged');
-    assert.equal(save[3].mappedParam, 9);
+    assert.equal(save[3].mappedParam, 9, 'template values written');
     assert.deepEqual(save[3].paramHash, [1, 1, 1, 1, 1, 1, 1, 1]);
+    assert.equal(save[3].controlName, 'Mix', 'target keeps its own name');
+    assert.deepEqual(save[3].stepNames, Array(16).fill(''), 'target step names carried');
 });

@@ -46,8 +46,9 @@ const state = {
     plugin: { hash: null, name: '', type: null, knob: [], button: [] },
     selected: null, // { scope: 'midi'|'plugin', kind: 'knob'|'button', index }
     // Template library: 8 stored knob configs + 8 stored button configs.
-    // Each slot is null or { scope: 'midi'|'plugin', config }. In-memory
-    // app state, not on the device.
+    // Each slot is null or { scope: 'midi'|'plugin', config }; the config
+    // omits the control name and step names, which are unique per control.
+    // In-memory app state, not on the device.
     templates: { knob: [], button: [] },
     selectedTemplate: null, // { kind: 'knob'|'button', index }
     pluginList: [], // every plugin stored on the device (enumerated)
@@ -831,9 +832,10 @@ function clearDeviceSelection() {
 
 //
 // Template library — 8 knob + 8 button slots under the device. Each slot
-// stores a copy of a control config (in-memory only, not on the device).
-// A slot is selectable only while a device control of the same kind is
-// selected; the pair is the target of the save/apply actions.
+// stores a copy of a control config minus the parts unique to that control
+// (control name, step names) — in-memory only, not on the device. A slot
+// is selectable only while a device control of the same kind is selected;
+// the pair is the target of the save/apply actions.
 //
 
 const TEMPLATE_COUNT = 8;
@@ -851,7 +853,6 @@ function templateCellContent(kind, index, entry) {
         return [top, el('span', { class: 'tpl-empty' }, 'empty')];
     const cfg = entry.config;
     top.appendChild(el('span', { class: 'tpl-swatch', style: `background:${getColorScheme(cfg.colorScheme).bgColor}` }));
-    top.appendChild(el('span', { class: 'tpl-name' }, cfg.controlName || '(unnamed)'));
     top.appendChild(el('span', { class: 'tpl-scope' }, entry.scope === 'midi' ? 'MIDI' : 'PLUG'));
     const parts = [top];
     const typeName = kind === 'knob' ? KNOB_TYPE_NAMES[cfg.hapticMode] : BUTTON_TYPE_NAMES[cfg.hapticMode];
@@ -922,6 +923,9 @@ function renderTemplates() {
         const t = state.selectedTemplate;
         templateRefs.saveBtn.textContent = `Save control → template ${t.index + 1}`;
         templateRefs.applyBtn.textContent = `Apply template ${t.index + 1} → control`;
+        // Nothing to apply while the slot is empty; saving into it enables
+        // the button again (saveControlToTemplate re-renders).
+        templateRefs.applyBtn.disabled = !state.templates[t.kind][t.index];
     }
 }
 
@@ -942,9 +946,13 @@ function selectTemplateCell(kind, index) {
 // protocols differ (MIDI addresses vs mapped param/param hash), and a
 // partial config would corrupt the control.
 
-// Deep-copies a control config (stepNames and paramHash are arrays).
+// Copies a control config for template storage. The control name and step
+// names are unique to each control and are never stored; on apply, the
+// target control's own values ride along instead.
 function copyConfig(cfg) {
-    const copy = { ...cfg, stepNames: [...(cfg.stepNames || [])] };
+    const copy = { ...cfg };
+    delete copy.controlName;
+    delete copy.stepNames;
     if (cfg.paramHash) copy.paramHash = [...cfg.paramHash];
     return copy;
 }
@@ -962,16 +970,22 @@ function saveControlToTemplate() {
 }
 
 // template → control: write the stored template to the selected control.
+// The protocol always writes a name and the step names, and templates
+// deliberately hold none — so the target's own values are carried over.
 async function applyTemplateToControl() {
     const sel = state.selected, tpl = state.selectedTemplate;
     if (!sel || !tpl || sel.kind !== tpl.kind) return;
     const entry = state.templates[tpl.kind][tpl.index];
-    if (!entry) { toast('Template is empty', 'warn'); return; }
+    if (!entry) return; // apply button is disabled for an empty template
     if (entry.scope !== sel.scope) {
         toast(`Template ${tpl.index + 1} holds a ${entry.scope} config — select a ${entry.scope} ${sel.kind}`, 'warn');
         return;
     }
-    await saveConfig(sel, copyConfig(entry.config));
+    const cur = (sel.scope === 'midi' ? state.midi : state.plugin)[sel.kind][sel.index] || {};
+    const out = copyConfig(entry.config);
+    out.controlName = cur.controlName ?? '';
+    out.stepNames = Array.isArray(cur.stepNames) ? [...cur.stepNames] : Array(STEP_COUNT).fill('');
+    await saveConfig(sel, out);
 }
 
 // Show the swap chevrons for the selected control, one side per existing
