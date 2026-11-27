@@ -311,3 +311,56 @@ test('apply template → plugin control keeps the target mapping, name and step 
     assert.equal(shim.calls.filter((c) => c[0] === 'pluginSetKnobConfig').length, 1, 'unmapped target not written');
     assert.ok(toasts(shim).includes('no param mapping'), 'explanatory toast');
 });
+
+test('saved templates persist across an app restart', async () => {
+    const storage = {};
+    const first = createShim({ storage });
+    first.runFrontend();
+    await first.tick();
+    await first.fire.connected();
+    await first.tick();
+
+    // Both kinds get a slot; the save persists every slot, filled or not.
+    first.state.templates.button[0] = { scope: 'midi', config: { ...storedMidiKnob } };
+    dev(first).querySelector('#encoder_0 .knob').dispatch('click');
+    cells(first, 'knob')[1].dispatch('click');
+    tplBtn(first, '#tpl-save').dispatch('click');
+    assert.ok(first.state.templates.knob[1], 'template 2 filled in the first run');
+    assert.ok(storage['roto-config.templates.v1'], 'state written to localStorage');
+
+    // Second run: a fresh app state sharing the same storage.
+    const second = createShim({ storage });
+    second.runFrontend();
+    await second.tick();
+    await second.fire.connected();
+    await second.tick();
+    const entry = second.state.templates.knob[1];
+    assert.ok(entry, 'knob template reloaded');
+    assert.equal(entry.scope, 'midi');
+    assert.ok(!('controlName' in entry.config), 'still stored without a control name');
+    assert.ok(second.state.templates.button[0], 'button template reloaded');
+    dev(second).querySelector('#encoder_0 .knob').dispatch('click'); // triggers a render
+    assert.ok(cells(second, 'knob')[1].textContent.includes('min 0  max 127'), 'reloaded config renders');
+    assert.ok(cells(second, 'knob')[2].querySelector('.tpl-empty'), 'untouched slots stay empty');
+});
+
+test('corrupt, malformed or missing template storage never crashes startup', async () => {
+    const cases = {
+        'corrupt JSON': '{not json',
+        'wrong shape': JSON.stringify({ knob: 'nope' }),
+        'bad entry': JSON.stringify({ knob: [{ scope: 'midi', config: 'not an object' }], button: [null] }),
+    };
+    for (const [label, raw] of Object.entries(cases)) {
+        const shim = createShim({ storage: { 'roto-config.templates.v1': raw } });
+        shim.runFrontend();
+        await shim.tick();
+        assert.equal(shim.state.templates.knob.length, 0, `${label}: no knob template loaded`);
+        assert.equal(shim.state.templates.button.length, 0, `${label}: no button template loaded`);
+    }
+    // No storage object at all (a context where localStorage is absent).
+    const bare = createShim();
+    delete bare.window.localStorage;
+    bare.runFrontend();
+    await bare.tick();
+    assert.equal(bare.state.templates.knob.length, 0, 'missing localStorage: empty library, no crash');
+});

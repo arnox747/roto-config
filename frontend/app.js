@@ -50,7 +50,8 @@ const state = {
     // omits the control name and step names, which are unique per control.
     // The DAW-created mapping (param hash / CC) is stored but never applied
     // — apply only targets already-mapped controls, which keep their own.
-    // In-memory app state, not on the device.
+    // UI state, never device state: persisted in localStorage (TEMPLATES_KEY)
+    // so the library survives app restarts.
     templates: { knob: [], button: [] },
     selectedTemplate: null, // { kind: 'knob'|'button', index }
     pluginList: [], // every plugin stored on the device (enumerated)
@@ -878,12 +879,16 @@ function clearDeviceSelection() {
 //
 // Template library — 8 knob + 8 button slots under the device. Each slot
 // stores a copy of a control config minus the parts unique to that control
-// (control name, step names) — in-memory only, not on the device. A slot
+// (control name, step names). Templates are UI state, never on the device:
+// they live in localStorage so the library survives app restarts. A slot
 // is selectable only while a device control of the same kind is selected;
 // the pair is the target of the save/apply actions.
 //
 
 const TEMPLATE_COUNT = 8;
+// Versioned storage key: a future shape change can start fresh instead of
+// choking on old data (loadTemplates rejects entries it doesn't understand).
+const TEMPLATES_KEY = 'roto-config.templates.v1';
 const KNOB_TYPE_NAMES = { 0: 'KNOB', 1: 'STEP', 2: 'CENTER INDENT' };
 const BUTTON_TYPE_NAMES = { 0: 'PUSH', 1: 'TOGGLE' };
 const indentLabel = (v) => (v === 255 || v === undefined || v === null ? 'off' : String(v));
@@ -1004,6 +1009,48 @@ function copyConfig(cfg) {
     return copy;
 }
 
+// Restores the template library from localStorage at startup. Empty slots
+// serialize as null and load back as undefined; entries that don't match
+// the expected shape are dropped so a corrupt or stale store degrades to
+// an empty library instead of crashing the UI.
+function loadTemplates() {
+    let raw = null;
+    try {
+        raw = window.localStorage.getItem(TEMPLATES_KEY);
+    } catch {
+        return; // no storage available: run without persistence
+    }
+    if (raw === null) return; // first launch: nothing stored yet
+    let data = null;
+    try {
+        data = JSON.parse(raw);
+    } catch {
+        data = null;
+    }
+    const usable = data && typeof data === 'object'
+        && (data.knob === undefined || Array.isArray(data.knob))
+        && (data.button === undefined || Array.isArray(data.button));
+    if (!usable) {
+        logLine('Stored templates unreadable; starting with an empty template library', 'warn');
+        return;
+    }
+    for (const kind of ['knob', 'button'])
+        (data[kind] || []).forEach((entry, i) => {
+            if (entry && (entry.scope === 'midi' || entry.scope === 'plugin')
+                && entry.config && typeof entry.config === 'object' && !Array.isArray(entry.config))
+                state.templates[kind][i] = entry;
+        });
+}
+
+// Writes every slot; called whenever a slot is filled.
+function persistTemplates() {
+    try {
+        window.localStorage.setItem(TEMPLATES_KEY, JSON.stringify(state.templates));
+    } catch {
+        // Storage full or unavailable: the in-session library still works.
+    }
+}
+
 // control → template: store a copy of the selected control in the selected
 // template (works on an empty template — that is how a template gets filled).
 function saveControlToTemplate() {
@@ -1012,6 +1059,7 @@ function saveControlToTemplate() {
     const cur = (sel.scope === 'midi' ? state.midi : state.plugin)[sel.kind][sel.index];
     if (!cur || cur.unconfigured) { toast('Selected control has no configuration to save', 'warn'); return; }
     state.templates[tpl.kind][tpl.index] = { scope: sel.scope, config: copyConfig(cur) };
+    persistTemplates();
     renderTemplates();
     toast(`Saved ${sel.kind} ${sel.index + 1} → template ${tpl.index + 1}`);
 }
@@ -1363,6 +1411,7 @@ function init() {
         return;
     }
 
+    loadTemplates();
     buildDevice();
     buildTemplates();
 

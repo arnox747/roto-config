@@ -182,9 +182,21 @@ function makeBackend(calls, listeners, profiles, pluginGet, pluginIter, pluginCu
     };
 }
 
-export function createShim() {
+// localStorage stand-in. Backed by a plain object so a test can pass the
+// same `storage` to two shims to simulate an app restart.
+function makeStorage(backing) {
+    return {
+        getItem: (k) => (k in backing ? backing[k] : null),
+        setItem: (k, v) => { backing[k] = String(v); },
+        removeItem: (k) => { delete backing[k]; },
+        clear: () => { for (const k of Object.keys(backing)) delete backing[k]; },
+    };
+}
+
+export function createShim(opts = {}) {
     const calls = [];
     const listeners = {};
+    const storage = opts.storage || {};
     const profiles = []; // test-injected files for loadProfile (shift order)
     const pluginGet = { result: { unconfigured: true } }; // mutable per-test
     const pluginIter = { entries: [], cursor: 0 }; // per-test plugin store for first/next
@@ -205,7 +217,7 @@ export function createShim() {
         createTextNode: (t) => { const n = new FakeEl('#text'); n._text = String(t); return n; },
     };
     document.body = new FakeEl('body');
-    const window = { backend };
+    const window = { backend, localStorage: makeStorage(storage) };
 
     let state = null;
     const runFrontend = () => {
@@ -225,7 +237,7 @@ export function createShim() {
         mode: async (info) => { for (const cb of listeners['mode'] || []) await cb(info); },
     };
     return {
-        byId, calls, listeners, fire, tick, runFrontend, document, window, profiles, pluginGet, pluginIter, pluginCurrent,
+        byId, calls, listeners, fire, tick, runFrontend, document, window, profiles, pluginGet, pluginIter, pluginCurrent, storage,
         get state() { return state; },
     };
 }
