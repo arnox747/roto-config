@@ -51,6 +51,9 @@ app.whenReady().then(async () => {
         out.actionsVisible = !!(ta && ta.style.display !== 'none');
         out.actionsText = ta ? [...ta.querySelectorAll('button')].map((b) => b.textContent) : null;
         out.applyDisabled = ta ? ta.querySelector('#tpl-apply').disabled : null;
+        const cp = document.getElementById('config-panel');
+        out.configPanelVisible = !!(cp && cp.style.display !== 'none');
+        out.configPanelButtons = cp ? [...cp.querySelectorAll('button')].map((b) => b.id) : null;
             if (svg) {
                 out.children = [...svg.children].map((c) => c.tagName + (c.id ? '#' + c.id : '') + (c.getAttribute && c.getAttribute('class') ? '.' + c.getAttribute('class') : ''));
                 out.svgOuterStart = svg.outerHTML.slice(0, 300);

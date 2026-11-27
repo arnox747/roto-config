@@ -493,7 +493,7 @@ async function selectListedPlugin(p) {
     state.plugin.type = p.pluginType ?? null;
     state.plugin.knob.fill(null);
     state.plugin.button.fill(null);
-    // Deselect like page-change and config-close do: the old highlight and
+    // Deselect like page change and list selection do: the old highlight and
     // config panel would otherwise keep showing the previous plugin's control.
     clearDeviceSelection();
     state.selected = null;
@@ -753,11 +753,6 @@ function renderConfig() {
         if (steps <= STEP_COUNT) parts.push(stepsField(c ? c.stepNames : null, steps));
     }
 
-    parts.push(el('div', { class: 'field', style: 'display:flex;gap:12px;margin-top:16px' },
-        el('button', { class: 'primary', id: 'config-save' }, 'Save'),
-        el('button', { class: 'danger', id: 'config-clear' }, 'Clear'),
-        el('button', { id: 'config-close' }, 'Close')));
-
     panel.replaceChildren(...parts);
 
     // Type and step count gate the visible fields: apply the new value to the
@@ -778,26 +773,14 @@ function renderConfig() {
             void saveCurrentControl();
         });
 
-    // Commit-on-edit: every other field saves itself as soon as it changes.
+    // Commit-on-edit: every field saves itself as soon as it changes —
+    // there is no explicit Save button. Clearing a control's config and
+    // deselecting it are not offered here either: selection is cleared by
+    // page/mode change or disconnect, and profile load clears the controls
+    // it does not cover.
     panel.querySelectorAll('input, select').forEach((n) => {
         if (n === typeSelect || n === stepsInput) return;
         n.addEventListener('change', () => void saveCurrentControl());
-    });
-
-    $('config-save').addEventListener('click', () => void saveCurrentControl());
-
-    $('config-clear').addEventListener('click', async () => {
-        if (!confirm(`Clear ${sel.kind} ${sel.index} (${isMidi ? 'MIDI setup' : 'plugin'})?`)) return;
-        await saveConfig(sel, null);
-    });
-
-    $('config-close').addEventListener('click', () => {
-        clearDeviceSelection();
-        state.selected = null;
-        renderConfig();
-        renderMidi();
-        renderPlugin();
-        renderDevice();
     });
 }
 
@@ -1075,18 +1058,10 @@ async function swapControls(kind, a, b) {
 }
 
 async function saveConfig(sel, configOut) {
-    if (configOut === null) {
-        // Clear
-        if (sel.scope === 'midi')
-            await call(sel.kind === 'knob' ? api.midiClearKnobConfig : api.midiClearButtonConfig, state.midi.setupIndex, sel.index);
-        else
-            await call(sel.kind === 'knob' ? api.pluginClearKnobConfig : api.pluginClearButtonConfig, state.plugin.hash, sel.index);
-    } else {
-        if (sel.scope === 'midi')
-            await call(sel.kind === 'knob' ? api.midiSetKnobConfig : api.midiSetButtonConfig, state.midi.setupIndex, sel.index, configOut);
-        else
-            await call(sel.kind === 'knob' ? api.pluginSetKnobConfig : api.pluginSetButtonConfig, state.plugin.hash, sel.index, configOut);
-    }
+    if (sel.scope === 'midi')
+        await call(sel.kind === 'knob' ? api.midiSetKnobConfig : api.midiSetButtonConfig, state.midi.setupIndex, sel.index, configOut);
+    else
+        await call(sel.kind === 'knob' ? api.pluginSetKnobConfig : api.pluginSetButtonConfig, state.plugin.hash, sel.index, configOut);
     toast('Saved');
     // Reload without snapping the edit target back to the DAW's current
     // plugin (reloadConfigs would re-run loadPluginInfo and undo a

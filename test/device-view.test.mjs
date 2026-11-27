@@ -199,11 +199,11 @@ test('clicks are ignored while disconnected', async () => {
     assert.equal(shim.state.selected, null);
 });
 
-test('closing the config panel clears the highlight', async () => {
+test('changing page clears the highlight', async () => {
     const shim = await connectedMidi();
     dev(shim).querySelector('#encoder_1 .knob').dispatch('click');
     assert.ok(dev(shim).querySelector('#encoder_1').classList.contains('selected'));
-    shim.byId['config-panel'].querySelector('#config-close').dispatch('click');
+    shim.byId['groups'].querySelectorAll('button')[1].dispatch('click');
     assert.ok(!dev(shim).querySelector('#encoder_1').classList.contains('selected'));
     assert.equal(shim.state.selected, null);
 });
@@ -211,7 +211,7 @@ test('closing the config panel clears the highlight', async () => {
 test('saving an unconfigured knob sends midiSetKnobConfig with page-0 global index', async () => {
     const shim = await connectedMidi();
     dev(shim).querySelector('#encoder_1 .knob').dispatch('click');
-    shim.byId['config-panel'].querySelector('#config-save').dispatch('click');
+    shim.byId['config-panel'].querySelector('[data-field="Name"]').dispatch('change');
     await shim.tick();
     const save = shim.calls.find((c) => c[0] === 'midiSetKnobConfig');
     assert.ok(save, 'midiSetKnobConfig was called');
@@ -315,7 +315,7 @@ test('knob Type select gates the visible fields: KNOB / STEP / CENTER INDENT', a
     // Indent checkbox on + value saves the indent
     panel.querySelector('[data-indent-on="Indent 1"]').setAttribute('checked', '');
     panel.querySelector('[data-field="Indent 1"]').value = '40';
-    panel.querySelector('#config-save').dispatch('click');
+    panel.querySelector('[data-field="Indent 1"]').dispatch('change');
     await shim.tick();
     let save = shim.calls.find((c) => c[0] === 'midiSetKnobConfig');
     assert.equal(save[3].hapticIndent1, 40, 'checked indent saved');
@@ -354,7 +354,7 @@ test('plugin knob STEP: 24 steps allowed (table hidden), 16 shows the table, sav
     assert.equal(panel.querySelectorAll('.steps input').length, 16, 'names table shown at 16');
     knob.hapticSteps = 24;
     reselect();
-    panel.querySelector('#config-save').dispatch('click');
+    panel.querySelector('[data-field="Steps"]').dispatch('change');
     await shim.tick();
     const save = shim.calls.find((c) => c[0] === 'pluginSetKnobConfig');
     assert.equal(save[3].hapticSteps, 24, '24 steps saved');
@@ -753,7 +753,7 @@ test('saving does not snap the edit target back to the DAW current plugin', asyn
     dev(shim).querySelector('#encoder_0 .knob').dispatch('click'); // select a control
     await shim.tick();
     const before = shim.calls.length;
-    shim.byId['config-panel'].querySelector('#config-save').dispatch('click');
+    shim.byId['config-panel'].querySelector('[data-field="Name"]').dispatch('change');
     await shim.tick();
     await shim.tick();
     const target = [9, 9, 9, 9, 9, 9, 9, 9];
@@ -771,7 +771,7 @@ test('saving with no plugin selected fails cleanly instead of throwing in the pr
     dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
     await shim.tick();
     const before = shim.calls.length;
-    shim.byId['config-panel'].querySelector('#config-save').dispatch('click');
+    shim.byId['config-panel'].querySelector('[data-field="Name"]').dispatch('change');
     await shim.tick();
     assert.ok(!shim.calls.slice(before).find((c) => c[0] === 'pluginSetKnobConfig'), 'no device write');
     assert.match(shim.byId['toasts'].textContent, /No plugin selected/);

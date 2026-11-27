@@ -97,7 +97,7 @@ function matchesSimple(node, sel) {
 }
 
 // Deep id search so getElementById finds dynamically rendered elements
-// (e.g. #config-save inside #config-panel) like a real document does.
+// (e.g. #tpl-apply inside #templates) like a real document does.
 function findById(root, id) {
     if (root.attrs && root.attrs.id === id) return root;
     for (const c of root.children || []) {

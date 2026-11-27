@@ -171,11 +171,11 @@ test('the template selection persists across same-kind control changes', async (
     assert.ok(cells(shim, 'knob')[2].classList.contains('selected'));
 });
 
-test('closing the config panel clears the template selection', async () => {
+test('changing page clears the template selection', async () => {
     const shim = await connectedMidi();
     dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
     cells(shim, 'knob')[0].dispatch('click');
-    shim.byId['config-panel'].querySelector('#config-close').dispatch('click');
+    shim.byId['groups'].querySelectorAll('button')[1].dispatch('click');
     assert.equal(shim.state.selected, null);
     assert.equal(shim.state.selectedTemplate, null);
     for (const c of cells(shim, 'knob'))
