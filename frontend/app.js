@@ -89,7 +89,15 @@ function el(tag, attrs, ...children) {
 
 function logLine(line, cls) {
     const bar = $('logbar');
-    bar.appendChild(el('span', cls ? { class: cls } : {}, line + '\n'));
+    // Two-column grid row (see #logbar .log-line): the timestamp prefix
+    // gets its own column so message text — including wrapped lines —
+    // lines up left at one position.
+    const ts = new Date();
+    const pad = (n, w = 2) => String(n).padStart(w, '0');
+    const stamp = `${pad(ts.getHours())}:${pad(ts.getMinutes())}:${pad(ts.getSeconds())}.${pad(ts.getMilliseconds(), 3)}`;
+    bar.appendChild(el('div', { class: 'log-line' + (cls ? ' ' + cls : '') },
+        el('span', { class: 'log-ts' }, stamp),
+        el('span', { class: 'log-msg' }, line)));
     while (bar.childElementCount > 500) bar.firstChild.remove();
     bar.scrollTop = bar.scrollHeight;
 }
