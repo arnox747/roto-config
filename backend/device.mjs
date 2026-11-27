@@ -4,7 +4,6 @@
 //
 
 import { protocol } from './protocol.mjs';
-import { registerUpgradeIntent } from './firmware-manager.mjs';
 
 const RESPONSE_TIMEOUT_MS = 10000;
 
@@ -297,12 +296,6 @@ export async function connectDevice({ id, createPort, events }) {
             if (port.isOpen)
                 port.close();
             events.onDisconnected?.({ id });
-        },
-
-        installFirmware: () => {
-            events.onFirmwareUpdating?.();
-            registerUpgradeIntent(() => events.onFirmwareUpdated?.());
-            return sendRequest(protocol.maintenanceRebootRequest());
         },
 
         getVersion: () => sendRequest(protocol.getVersion()),

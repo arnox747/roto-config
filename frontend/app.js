@@ -36,7 +36,7 @@ function hexToBytes(s) {
 
 const state = {
     connected: false,
-    updating: false,
+    firmwareMismatch: null, // { deviceVersion, expected } — set on a version mismatch
     version: null,
     mode: null,
     tab: 'midi',
@@ -346,15 +346,32 @@ function renderGroups() {
 
 function renderStatus() {
     const status = $('status');
-    status.className = state.updating ? 'updating' : state.connected ? 'connected' : '';
+    status.className = state.firmwareMismatch ? 'mismatch' : state.connected ? 'connected' : '';
     $('status-text').textContent =
-        state.updating ? 'Firmware updating… do not disconnect'
+        state.firmwareMismatch ? 'Connected — firmware mismatch'
         : state.connected ? 'Connected'
         : 'No Roto device connected';
     if (state.version)
         $('version').textContent = `firmware v${state.version.major}.${state.version.minor}.${state.version.patch} (${state.version.commit})`;
     else
         $('version').textContent = '';
+    renderFirmwareWarning();
+}
+
+function renderFirmwareWarning() {
+    const banner = $('firmware-warning');
+    if (!state.firmwareMismatch) {
+        banner.style.display = 'none';
+        banner.textContent = '';
+        return;
+    }
+    const d = state.firmwareMismatch.deviceVersion;
+    const e = state.firmwareMismatch.expected;
+    banner.textContent =
+        `Firmware version mismatch: the device runs v${d.major}.${d.minor}.${d.patch} (${d.commit}), `
+        + `but this app was built for ${e.version} (${e.commitHash}). `
+        + 'The app may not function properly.';
+    banner.style.display = '';
 }
 
 function renderTabs() {
@@ -1250,6 +1267,7 @@ async function enterMode(mode) {
 
 async function onConnected() {
     state.connected = true;
+    state.firmwareMismatch = null; // a mismatch event (if any) follows this one
     logLine('Device connected');
     renderStatus();
     await loadVersion();
@@ -1274,6 +1292,7 @@ async function onConnected() {
 
 function onDisconnected() {
     state.connected = false;
+    state.firmwareMismatch = null;
     state.version = null;
     state.mode = null;
     state.selected = null;
@@ -1332,10 +1351,10 @@ function init() {
         logLine(`Learned plugin ${info.controlType} ${info.controlIndex}`);
         if (state.mode !== 'MIDI') loadPluginConfigs();
     });
-    api.on('firmware-update-required', () => toast('Firmware update required — awaiting confirmation', 'warn'));
-    api.on('firmware-updating', () => { state.updating = true; renderStatus(); toast('Firmware update in progress…', 'warn'); });
-    api.on('firmware-updated', () => { state.updating = false; renderStatus(); toast('Firmware updated'); });
-    api.on('firmware-update-failed', () => { state.updating = false; renderStatus(); toast('Firmware update failed', 'err'); });
+    api.on('firmware-version-mismatch', (info) => {
+        state.firmwareMismatch = info;
+        renderStatus();
+    });
 
     // Mode tabs switch the device mode.
     for (const name of ['MIDI', 'PLUGIN', 'MIX'])

@@ -1,25 +1,26 @@
 # roto-config
 
 A companion app for the **Roto Control** — a clean re-implementation of the
-shipped **ROTO-SETUP** application: same device protocol, same firmware
-flash flow, the same core feature set, plus a few extras (below), own code.
+shipped **ROTO-SETUP** application: same device protocol, the same core
+feature set, plus a few extras (below), own code. Unlike the shipped app it
+bundles **no firmware** and never flashes the device — it only checks the
+device's firmware version on connect.
 
 ## Relationship to ROTO-SETUP
 
 `/Applications/ROTO-SETUP.app` is `UNLICENSED`; this project does **not**
 copy its source. Instead it re-implements the observable behavior:
 
-- identical USB/serial device management (VID `0x2E8A`, normal PID `0xF010`,
-  pico-boot PID `0x0003`, baud 115200),
+- identical USB/serial device management (VID `0x2E8A`, PID `0xF010`,
+  baud 115200),
 - identical request/response protocol (frame layout and every command byte
   layout match the shipped app's, since the device firmware expects them),
-- the same firmware-update flow: on connect the app checks the device
-  firmware version, and if it differs from the bundled firmware it offers to
-  flash it (declining quits the app),
-- the same bundled vendor firmware:
-  `roto_control_rp2040_v3.2.0_dcf8018.uf2` (the device only works with this
-  firmware version — this is the only way to get identical device behavior
-  without rewriting RP2040 firmware).
+- a firmware version check on connect: the device's reported version/commit
+  is compared against the version this app build was made for
+  (`firmware/manifest.json`). On a mismatch the app warns that it may not
+  function properly and keeps operating — it does not flash the device and
+  does not quit. To change the device firmware, flash the matching `.uf2`
+  with the shipped ROTO-SETUP (or any RP2040 flasher).
 
 The device view is the shipped UI itself: the device sprite plus the exact
 SVG control geometry from the original app, so knobs, displays and switches
@@ -58,7 +59,7 @@ equivalent here yet.
 
 ```sh
 npm install        # builds serialport/usb natives, downloads Electron
-npm test           # node --test suite (protocol, device, flash, connection mgmt)
+npm test           # node --test suite (protocol, device, connection mgmt)
 npx electron .     # launch the app
 ```
 
@@ -87,13 +88,11 @@ backend/
   main.mjs              Electron app: windows, IPC channel registration, dialogs
   ipc-to-frontend.mjs   main → renderer bridge (events, log channel)
   connection-manager.mjs USB attach/detach watching, port polling, connect,
-                        version check, firmware-update prompt flow
+                        firmware version check
   device.mjs            serial port framing state machine, request queue,
                         all device request wrappers
   protocol.mjs          protocol constants + request encoders + response handlers
-  firmware-manager.mjs  bundled-firmware manifest, upgrade intents, flash orchestration
-  picoboot.mjs          RP2040 pico-boot USB flasher (32-byte bulk command protocol)
-  uf2.mjs               UF2 firmware file parser
+  firmware-manager.mjs  built-for firmware manifest (version check on connect)
   util.mjs              byte/string helpers
 frontend/
   index.html            main window (MIDI / PLUGIN / MIX tabs, log panel)
@@ -104,8 +103,8 @@ frontend/
   ipc-to-backend.js     preload bridge (context isolation)
   dialog-text-input.html / dialog-color-picker.html / dialog-note-picker.html
 firmware/
-  manifest.json         { file, version, commitHash } — what the device must run
-  roto_control_rp2040_v3.2.0_dcf8018.uf2
+  manifest.json         { version, commitHash } — the firmware version this
+                        app build was made for (checked on connect)
 test/                   node:test suites (no hardware needed)
 docs/
   smoke-checklist.md    real-device verification steps
@@ -116,11 +115,14 @@ docs/
 ## Design notes
 
 - **Clean-room, TDD per task.** Each protocol command, the framing state
-  machine, the UF2 parser, the pico-boot flasher and the connection manager
-  were written test-first against fixed byte fixtures.
+  machine and the connection manager were written test-first against fixed
+  byte fixtures.
 - **Injectable dependencies.** `connection-manager.init()` takes `usb`,
-  `ports`, `PortClass`, `prompts` and `events` — the whole device lifecycle
-  is testable without hardware.
-- **macOS only (v1).** The Windows Mass-Storage flash path, the debug
-  console port, and the DAW-side (Ableton/Bitwig) scripts are out of scope.
+  `ports`, `PortClass` and `events` — the whole device lifecycle is
+  testable without hardware.
+- **No firmware flashing.** The app never talks to pico-boot and bundles no
+  `.uf2`; a version mismatch is a warning, not an update. Flashing firmware
+  is done with the shipped ROTO-SETUP or any RP2040 flasher.
+- **macOS only (v1).** The debug console port and the DAW-side
+  (Ableton/Bitwig) scripts are out of scope.
 - Full design: `docs/superpowers/specs/2026-11-22-roto-config-design.md`.

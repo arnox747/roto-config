@@ -268,19 +268,6 @@ test('plugin add / set name / clear wrap config transactions', () => {
 });
 
 //
-// MAINTENANCE
-//
-
-test('maintenanceRebootRequest chains enter-maintenance then enter-bootloader', () => {
-    const first = protocol.maintenanceRebootRequest();
-    assert.deepEqual([...first.payload], [0x5A, 0x04, 0x01, 0x00, 0x00]);
-    const second = first.handler(new Uint8Array(0), () => {}, () => {});
-    const bootArg = process.platform === 'win32' ? 1 : 0;
-    assert.deepEqual([...second.payload], [0x5A, 0x04, 0x06, 0x00, 0x01, bootArg]);
-    assert.equal(second.expectBytes, 0);
-});
-
-//
 // Device-initiated commands
 //
 

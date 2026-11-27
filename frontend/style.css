@@ -54,11 +54,17 @@ body {
 }
 
 #status.connected .dot { background: var(--ok); }
-#status.updating .dot { background: var(--warn); animation: pulse 1s infinite; }
-
-@keyframes pulse { 50% { opacity: 0.4; } }
+#status.mismatch .dot { background: var(--warn); }
 
 #version { color: var(--text-dim); font-size: 12px; }
+
+#firmware-warning {
+    padding: 8px 16px;
+    font-size: 13px;
+    color: var(--warn);
+    background: rgba(224, 168, 60, 0.1);
+    border-bottom: 1px solid var(--warn);
+}
 
 #tabs { margin-left: auto; display: flex; gap: 4px; }
 #tab-mix { display: none; } /* MIX can't be entered from the app; the device may still be in it */

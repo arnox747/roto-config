@@ -9,7 +9,8 @@ panel (bottom) visible; everything you do should show up there.
 - [ ] Plug in the Roto Control.
 - [ ] Status dot goes green, "Connected" appears (within a few seconds).
 - [ ] Firmware version shows: `firmware v3.2.0 (dcf8018)`.
-- [ ] No "firmware update" prompt appears (device already on the right version).
+- [ ] No firmware warning banner appears (device is on the version this app
+  was built for).
 
 ## 2. MIDI mode — setup
 
@@ -67,20 +68,22 @@ panel (bottom) visible; everything you do should show up there.
 - [ ] (Optional, last) Use the device/app factory reset path and verify the
   setup name reverts and configs are cleared.
 
-## 8. Firmware flash
+## 8. Firmware version mismatch
 
-Do this last (the device reboots mid-flow).
+Only if you can put the device on a different firmware version (e.g. flash an
+older/different `.uf2` with the shipped ROTO-SETUP or any RP2040 flasher).
 
-- [ ] Flash scenario A — already up to date: nothing happens (no prompt).
-- [ ] Flash scenario B — old firmware (only if you can install it, e.g. from
-  an older ROTO-SETUP): on connect the app shows the update question.
-  - [ ] **Confirm**: status shows "Firmware updating… do not disconnect".
-  - [ ] The device goes into boot mode (USB disconnect/reconnect), the app
-    flashes via pico-boot, the device reboots back to normal.
-  - [ ] Status returns to "Connected"; version now reads `v3.2.0 (dcf8018)`;
-    the app does **not** prompt again on the next connect.
-  - [ ] Decline path: on the next mismatch, choose **Cancel** — the app
-    quits.
+- [ ] With the device on a non-matching version: on connect the status dot
+  turns amber and reads "Connected — firmware mismatch".
+- [ ] A warning banner appears under the top bar naming the device version
+  and the version this app was built for, and says the app may not function
+  properly.
+- [ ] The app keeps operating: no prompt, no flashing, no quit — normal
+  device interaction still works.
+- [ ] Unplug/replug: the banner clears on disconnect and reappears on
+  reconnect; it is not sticky across connections.
+- [ ] Restore the matching firmware (`v3.2.0 dcf8018`): on connect the dot
+  is green, no banner appears.
 
 ## Failure notes
 

@@ -1,18 +1,13 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
 import { init, getConnectedDevice, reset } from '../backend/connection-manager.mjs';
-import { makeUf2File } from '../backend/uf2.mjs';
+import { getFirmwareManifest } from '../backend/firmware-manager.mjs';
 
 const GENERAL = 0x01;
 const GET_FW_VERSION = 0x01;
-const MAINTENANCE = 0x04;
 
-const FIRMWARE = new URL('../firmware/roto_control_rp2040_v3.2.0_dcf8018.uf2', import.meta.url);
-
-// A serial port that answers the protocol: the version request and the
-// maintenance reboot chain (two no-data OK responses).
+// A serial port that answers the protocol's version request.
 class FakeSerialPort extends EventEmitter {
     constructor({ path, baudRate } = {}) {
         super();
@@ -33,11 +28,8 @@ class FakeSerialPort extends EventEmitter {
         cb?.(null);
         if (b.length < 5) return Promise.resolve(buf.length);
         const [cmd, sub] = [b[1], b[2]];
-        if (cmd === GENERAL && sub === GET_FW_VERSION) {
+        if (cmd === GENERAL && sub === GET_FW_VERSION)
             this.emit('data', Buffer.from(testState.versionResponse));
-        } else if (cmd === MAINTENANCE) {
-            this.emit('data', Buffer.from([0xA5, 0x00]));
-        }
         return Promise.resolve(buf.length);
     }
 
@@ -52,67 +44,22 @@ function versionBytes(major, minor, patch, commit) {
     return [0xA5, 0x00, major, minor, patch, ...Buffer.from(c, 'utf8')];
 }
 
-// A mock pico-boot USB device (node-usb shaped) that serves readbacks
-// for the real bundled firmware.
-function makePicoBootDevice(uf2) {
-    const calls = [];
-    const readQueue = uf2.chunks.map((c) => c.payload);
-    const device = {
-        deviceDescriptor: { idVendor: 0x2E8A, idProduct: 0x0003 },
-        configuration: null,
-        interfaces: [
-            {
-                interfaceNumber: 0,
-                claimed: false,
-                descriptor: { bInterfaceClass: 0xFF, bInterfaceSubClass: 0, bInterfaceProtocol: 0 },
-                alternate: {
-                    endpoints: [
-                        { direction: 'out', type: 'bulk', endpointNumber: 1 },
-                        { direction: 'in', type: 'bulk', endpointNumber: 2 },
-                    ],
-                },
-            },
-        ],
-        open: async () => { calls.push('open'); },
-        selectConfiguration: async (n) => {
-            calls.push(['selectConfiguration', n]);
-            device.configuration = { interfaces: device.interfaces };
-        },
-        claimInterface: async (n) => { calls.push(['claimInterface', n]); device.interfaces[n].claimed = true; },
-        transferOut: async (ep, data) => { calls.push(['transferOut', data.length]); return { status: 'ok' }; },
-        transferIn: async (ep, len) => {
-            calls.push(['transferIn', len]);
-            if (len === 0) return { status: 'ok', data: new Uint8Array(0) };
-            return { status: 'ok', data: readQueue.shift() };
-        },
-        controlTransferIn: async () => ({ status: 'ok', data: new Uint8Array(16) }),
-        controlTransferOut: async (setup) => { calls.push(['control', setup.request]); return { status: 'ok' }; },
-        clearHalt: async () => ({ status: 'ok' }),
-    };
-    return { device, calls };
-}
-
 function makeFakes() {
     const handlers = {};
     const openedPorts = [];
-    let quits = 0;
+    const mismatches = [];
     const events = {
         connected: 0,
         disconnected: 0,
-        firmwareUpdateRequired: 0,
-        firmwareUpdateFailed: 0,
-        firmwareUpdated: 0,
         onConnected() { this.connected++; },
         onDisconnected() { this.disconnected++; },
-        onFirmwareUpdateRequired() { this.firmwareUpdateRequired++; },
-        onFirmwareUpdateFailed() { this.firmwareUpdateFailed++; },
-        onFirmwareUpdated() { this.firmwareUpdated++; },
+        onFirmwareVersionMismatch(version, manifest) { mismatches.push({ version, manifest }); },
     };
     return {
         usb: {
             on(evt, cb) { handlers[evt] = cb; },
             attach(dev) { return handlers.attach?.(dev); },
-            detach(dev) { handlers.detach?.(dev); },
+            detach(dev) { return handlers.detach?.(dev); },
         },
         ports: { list: async () => testState.currentPorts },
         PortClass: function (opts) {
@@ -120,15 +67,8 @@ function makeFakes() {
             openedPorts.push(p);
             return p;
         },
-        prompts: {
-            confirmCalls: 0,
-            informed: [],
-            async confirmFirmwareUpdate() { this.confirmCalls++; return testState.confirmAnswer; },
-            inform(msg) { this.informed.push(msg); },
-        },
         events,
-        appQuit() { quits++; },
-        get quits() { return quits; },
+        mismatches,
         handlers,
         openedPorts,
     };
@@ -140,7 +80,6 @@ const testState = {
         { path: '/dev/roto-admin', vendorId: '2e8a', productId: 'f010', locationId: 'A' },
         { path: '/dev/other', vendorId: '0403', productId: '6001', locationId: 'B' },
     ],
-    confirmAnswer: true,
     versionResponse: versionBytes(3, 2, 0, 'dcf8018'),
 };
 
@@ -156,12 +95,6 @@ async function waitFor(fn, ms = 10000) {
         if (Date.now() - start > ms) throw new Error('waitFor timeout');
         await new Promise((r) => setTimeout(r, 5));
     }
-}
-
-// True once the connected port has been sent the full reboot chain
-// (ENTER_MAINTENANCE then ENTER_BOOTLOADER).
-function rebooted(port) {
-    return port.written.filter((b) => b.length >= 5 && b[1] === MAINTENANCE).length >= 2;
 }
 
 before(async () => {
@@ -184,85 +117,52 @@ test('two F010 ports with the same locationId yield one device on the first sort
     reset();
 });
 
-test('matching firmware version connects without a prompt', async () => {
+test('matching firmware version connects with no warning', async () => {
     const connectedBefore = fakes.events.connected;
-    const confirmBefore = fakes.prompts.confirmCalls;
+    const mismatchesBefore = fakes.mismatches.length;
     fakes.usb.attach(usbDev(0x2E8A, 0xF010));
     await waitFor(() => fakes.events.connected === connectedBefore + 1);
-    assert.equal(fakes.prompts.confirmCalls, confirmBefore);
+    assert.equal(fakes.mismatches.length, mismatchesBefore);
+    assert.ok(getConnectedDevice());
     reset();
 });
 
-test('mismatch + decline informs and quits the app', async () => {
-    testState.versionResponse = versionBytes(3, 1, 0, 'dcf8018');
-    testState.confirmAnswer = false;
+test('mismatch warns (device version + expected manifest) and still connects', async () => {
+    testState.versionResponse = versionBytes(3, 1, 0, 'aaaa111');
+
+    const connectedBefore = fakes.events.connected;
+    const mismatchesBefore = fakes.mismatches.length;
     fakes.usb.attach(usbDev(0x2E8A, 0xF010));
-    await waitFor(() => fakes.quits === 1);
-    assert.ok(fakes.prompts.informed.length >= 1, 'the user is told why the app is closing');
-    assert.ok(fakes.events.firmwareUpdateRequired >= 1);
-    testState.versionResponse = versionBytes(3, 2, 0, 'dcf8018');
-    testState.confirmAnswer = true;
-    reset();
-});
+    await waitFor(() => fakes.mismatches.length === mismatchesBefore + 1);
+    await waitFor(() => fakes.events.connected === connectedBefore + 1);
 
-test('a failed flash is not retried automatically for the same device', async () => {
-    testState.versionResponse = versionBytes(3, 1, 0, 'dcf8018');
-    testState.confirmAnswer = true;
+    const { version, manifest } = fakes.mismatches.at(-1);
+    assert.deepEqual(version, { major: 3, minor: 1, patch: 0, commit: 'aaaa111' });
+    assert.equal(manifest.version, getFirmwareManifest().version, 'the expected version comes from the manifest');
+    assert.equal(manifest.commitHash, getFirmwareManifest().commitHash);
+    assert.ok(getConnectedDevice(), 'the app keeps the connection on a mismatch');
 
-    const failing = { deviceDescriptor: { idVendor: 0x2E8A, idProduct: 0x0003 }, open: async () => { throw new Error('device vanished'); }, configuration: null, interfaces: [] };
-
-    const confirmBefore = fakes.prompts.confirmCalls;
-    const failedBefore = fakes.events.firmwareUpdateFailed;
-    fakes.usb.attach(usbDev(0x2E8A, 0xF010));
-    await waitFor(() => fakes.prompts.confirmCalls === confirmBefore + 1);
-    await fakes.usb.attach(failing);
-    await new Promise((r) => setTimeout(r, 50)); // performUpgrade threw; intent aborted
-    // The device rebooted into boot mode: its app-mode ports vanish,
-    // then the device comes back (still on the old firmware).
-    testState.currentPorts = testState.currentPorts.filter((p) => p.locationId !== 'A');
-    fakes.usb.detach(usbDev(0x2E8A, 0xF010));
-    await waitFor(() => getConnectedDevice() === null);
-    testState.currentPorts.push({ path: '/dev/roto-admin', vendorId: '2e8a', productId: 'f010', locationId: 'A' });
-    fakes.usb.attach(usbDev(0x2E8A, 0xF010));
-    await waitFor(() => fakes.events.firmwareUpdateFailed === failedBefore + 1);
-    assert.equal(fakes.prompts.confirmCalls, confirmBefore + 1, 'no second prompt');
-    assert.equal(getConnectedDevice(), null);
-
-    testState.versionResponse = versionBytes(3, 2, 0, 'dcf8018');
-    testState.confirmAnswer = true;
-    reset();
-});
-
-test('mismatch + confirm flashes via the pico-boot attach and completes', async () => {
-    testState.versionResponse = versionBytes(3, 1, 0, 'dcf8018');
-    testState.confirmAnswer = true;
-
-    const uf2 = makeUf2File(new Uint8Array(readFileSync(FIRMWARE)));
-    const picoboot = makePicoBootDevice(uf2);
-
-    const requiredBefore = fakes.events.firmwareUpdateRequired;
-    fakes.usb.attach(usbDev(0x2E8A, 0xF010));
-    await waitFor(() => fakes.events.firmwareUpdateRequired === requiredBefore + 1);
-    // Wait until the reboot chain actually hit the wire (intent registered).
-    const port = fakes.openedPorts.at(-1);
-    await waitFor(() => rebooted(port));
-
-    await fakes.usb.attach(picoboot.device);
-    await waitFor(() => fakes.events.firmwareUpdated === 1);
-
-    assert.ok(picoboot.calls.includes('open'));
-    assert.ok(picoboot.calls.some((c) => Array.isArray(c) && c[0] === 'control' && c[1] === 0x41),
-        'interface reset was issued');
-    assert.ok(picoboot.calls.filter((c) => c === 'transferIn' || (Array.isArray(c) && c[0] === 'transferIn')).length > uf2.chunks.length,
-        'every chunk was read back');
     testState.versionResponse = versionBytes(3, 2, 0, 'dcf8018');
     reset();
 });
 
-test('pico-boot attach without a registered intent is a no-op', async () => {
-    const uf2 = makeUf2File(new Uint8Array(readFileSync(FIRMWARE)));
-    const picoboot = makePicoBootDevice(uf2);
-    await fakes.usb.attach(picoboot.device);
+test('a commit-hash-only mismatch warns too', async () => {
+    testState.versionResponse = versionBytes(3, 2, 0, 'aaaa111');
+
+    const mismatchesBefore = fakes.mismatches.length;
+    const connectedBefore = fakes.events.connected;
+    fakes.usb.attach(usbDev(0x2E8A, 0xF010));
+    await waitFor(() => fakes.mismatches.length === mismatchesBefore + 1);
+    await waitFor(() => fakes.events.connected === connectedBefore + 1);
+
+    testState.versionResponse = versionBytes(3, 2, 0, 'dcf8018');
+    reset();
+});
+
+test('pico-boot attaches are ignored (no flash path remains)', async () => {
+    const connectedBefore = fakes.events.connected;
+    await fakes.usb.attach(usbDev(0x2E8A, 0x0003));
     await new Promise((r) => setTimeout(r, 50));
-    assert.deepEqual(picoboot.calls, []);
+    assert.equal(fakes.events.connected, connectedBefore, 'no connection, no upgrade');
+    assert.equal(getConnectedDevice(), null);
 });

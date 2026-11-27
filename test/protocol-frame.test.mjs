@@ -42,10 +42,6 @@ test('frame constants match the wire protocol', () => {
     assert.equal(protocol.PLUGIN_SET_SWITCH_CONFIG, 0x0C);
     assert.equal(protocol.PLUGIN_CLEAR_CONTROL_CONFIG, 0x0D);
     assert.equal(protocol.PLUGIN_CONTROL_LEARNED, 0x0E);
-    assert.equal(protocol.MAINTENANCE, 0x04);
-    assert.equal(protocol.MAINTENANCE_ENTER_MAINTENANCE, 0x01);
-    assert.equal(protocol.MAINTENANCE_EXIT_MAINTENANCE, 0x02);
-    assert.equal(protocol.MAINTENANCE_ENTER_BOOTLOADER, 0x06);
 });
 
 test('encodeRequest with no data is a 5-byte zero-length frame', () => {

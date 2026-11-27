@@ -49,11 +49,6 @@ const constants = {
     PLUGIN_CLEAR_CONTROL_CONFIG: 0x0D,
     PLUGIN_CONTROL_LEARNED:     0x0E,
 
-    MAINTENANCE:               0x04,
-    MAINTENANCE_ENTER_MAINTENANCE: 0x01,
-    MAINTENANCE_EXIT_MAINTENANCE:  0x02,
-    MAINTENANCE_ENTER_BOOTLOADER:  0x06,
-
     RESPONSE_UNCONFIGURED:    0xFD,
 };
 
@@ -481,22 +476,6 @@ function pluginClearButtonConfig(pluginHash, controlIndex) {
 }
 
 //
-// MAINTENANCE
-//
-
-function maintenanceRebootRequest() {
-    return {
-        payload: encodeRequest(constants.MAINTENANCE, constants.MAINTENANCE_ENTER_MAINTENANCE),
-        expectBytes: 0,
-        handler: () => ({
-            payload: encodeRequest(constants.MAINTENANCE, constants.MAINTENANCE_ENTER_BOOTLOADER, [process.platform === 'win32' ? 1 : 0]),
-            expectBytes: 0,
-            handler: () => undefined,
-        }),
-    };
-}
-
-//
 // Device-initiated commands -> event objects.
 //
 
@@ -571,6 +550,4 @@ export const protocol = {
     pluginSetButtonConfig,
     pluginClearKnobConfig,
     pluginClearButtonConfig,
-
-    maintenanceRebootRequest,
 };

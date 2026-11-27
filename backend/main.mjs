@@ -29,37 +29,16 @@ const dialogState = new Map(); // webContents id -> { config, resolve }
 const events = {
     onConnected: () => send('connected'),
     onDisconnected: () => send('disconnected'),
-    onFirmwareUpdateRequired: () => send('firmware-update-required'),
-    onFirmwareUpdating: () => send('firmware-updating'),
-    onFirmwareUpdated: () => send('firmware-updated'),
-    onFirmwareUpdateFailed: () => send('firmware-update-failed'),
+    onFirmwareVersionMismatch: (deviceVersion, expected) => {
+        log(`Firmware version mismatch: device v${deviceVersion.major}.${deviceVersion.minor}.${deviceVersion.patch} `
+            + `(${deviceVersion.commit}), this app was built for ${expected.version} (${expected.commitHash})`);
+        send('firmware-version-mismatch', { deviceVersion, expected });
+    },
     onModeChanged: (mode, firstVisibleControlIndex) => send('mode', { mode, firstVisibleControlIndex }),
     onMidiSetupChanged: (setupIndex) => send('midi-setup-changed', setupIndex),
     onMidiControlLearned: (setupIndex, controlType, controlIndex) => send('midi-control-learned', { setupIndex, controlType, controlIndex }),
     onPluginChanged: (pluginHash) => send('plugin-changed', pluginHash),
     onPluginControlLearned: (pluginHash, controlType, controlIndex) => send('plugin-control-learned', { pluginHash, controlType, controlIndex }),
-};
-
-const prompts = {
-    async confirmFirmwareUpdate() {
-        const { response } = await dialog.showMessageBox(mainWindow, {
-            type: 'question',
-            buttons: ['Confirm', 'Cancel'],
-            defaultId: 0,
-            cancelId: 1,
-            title: 'Firmware Update',
-            message: 'Roto Control Connected\n\nA new firmware update is available. Do you want to install it now?\n\nDo not disconnect while updating!',
-        });
-        return response === 0;
-    },
-    async inform(message) {
-        await dialog.showMessageBox(mainWindow, {
-            type: 'info',
-            buttons: ['OK'],
-            title: 'Firmware Update',
-            message,
-        });
-    },
 };
 
 function startConnectionManager() {
@@ -68,9 +47,7 @@ function startConnectionManager() {
         usb,
         ports: { list: () => SerialPort.list() },
         PortClass: SerialPort,
-        prompts,
         events,
-        appQuit: () => app.quit(),
     });
 }
 

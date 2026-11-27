@@ -2,27 +2,26 @@
 // Connection lifecycle: USB attach/detach watching triggers serial port
 // polling; ports are grouped by location id (a device can expose a second
 // debug-console port); the first device found is connected. On connect the
-// firmware version is checked against the bundled manifest — mismatch
-// prompts the user, and a confirmed update reboots the device into
-// pico-boot mode where the flash happens.
+// firmware version is checked against the built-for version in the
+// firmware/manifest — a mismatch warns the user that the app may not
+// function properly, and the app keeps operating (it never flashes the
+// device).
 //
 // All collaborators are injected so this module stays testable without
 // Electron.
 
 import { connectDevice } from './device.mjs';
-import { getFirmwareManifest, performUpgrade } from './firmware-manager.mjs';
+import { getFirmwareManifest } from './firmware-manager.mjs';
 
 const VENDOR_ID = 0x2E8A;
 const PRODUCT_ID = 0xF010;
-const PICO_BOOT_PRODUCT_ID = 0x0003;
 const BAUD_RATE = 115200;
 const VENDOR_ID_STR = '2E8A';
 const PRODUCT_ID_STR = 'F010';
 
-let portList, PortClass, prompts, events, appQuit;
+let portList, PortClass, events;
 let connectedDevice = null;
 let pollInFlight = false;
-let lastFirmwareUpdateDeviceId = null;
 let inited = false;
 
 function isRotoDevice(usbDevice) {
@@ -30,22 +29,9 @@ function isRotoDevice(usbDevice) {
         && usbDevice.deviceDescriptor.idProduct === PRODUCT_ID;
 }
 
-function isPicoBootDevice(usbDevice) {
-    return usbDevice.deviceDescriptor.idVendor === VENDOR_ID
-        && usbDevice.deviceDescriptor.idProduct === PICO_BOOT_PRODUCT_ID;
-}
-
-async function onUsbAttached(usbDevice) {
-    try {
-        if (isRotoDevice(usbDevice)) {
-            pollForDevicePorts();
-            return;
-        }
-        if (isPicoBootDevice(usbDevice))
-            await performUpgrade(usbDevice);
-    } catch (error) {
-        console.error(error);
-    }
+function onUsbAttached(usbDevice) {
+    if (isRotoDevice(usbDevice))
+        pollForDevicePorts();
 }
 
 function onUsbDetached(usbDevice) {
@@ -132,53 +118,27 @@ async function connectToDevice(updatedDevices, id) {
         const version = await device.getVersion();
         const manifest = getFirmwareManifest();
 
-        if (`v${version.major}.${version.minor}.${version.patch}` === manifest.version
-            && version.commit === manifest.commitHash) {
-            events.onConnected?.();
-            return;
-        }
+        const matches = `v${version.major}.${version.minor}.${version.patch}` === manifest.version
+            && version.commit === manifest.commitHash;
 
-        // The bundled firmware is required to work with this device.
-        events.onFirmwareUpdateRequired?.();
-
-        if (lastFirmwareUpdateDeviceId === id) {
-            onFirmwareUpdateFailed();
-            return;
-        }
-
-        if (!(await prompts.confirmFirmwareUpdate())) {
-            await prompts.inform('This app cannot be used with the connected firmware version and will now close.');
-            appQuit();
-            return;
-        }
-
-        // Remember the device so we don't prompt again in a row.
-        lastFirmwareUpdateDeviceId = id;
-        try {
-            await device.installFirmware();
-        } catch (error) {
-            console.error(error);
-            onFirmwareUpdateFailed();
-        }
+        // Connect either way; a version mismatch is a warning, not a
+        // blocker (sent after onConnected so the renderer can reset a
+        // stale mismatch from a previous connection first).
+        events.onConnected?.();
+        if (!matches)
+            events.onFirmwareVersionMismatch?.(version, manifest);
     } catch (error) {
+        // A failed version read leaves the device in an unusable state;
+        // drop the connection so a re-plug can retry.
         console.error(error);
-        onFirmwareUpdateFailed();
+        disconnectFromDevice();
     }
 }
 
-function onFirmwareUpdateFailed() {
-    // Allow a retry if the user physically disconnects and reconnects.
-    lastFirmwareUpdateDeviceId = null;
-    disconnectFromDevice();
-    events.onFirmwareUpdateFailed?.();
-}
-
-export function init({ usb, ports, PortClass: pc, prompts: p, events: e, appQuit: a }) {
+export function init({ usb, ports, PortClass: pc, events: e }) {
     portList = ports;
     PortClass = pc;
-    prompts = p;
     events = e;
-    appQuit = a;
 
     if (!inited) {
         inited = true;
