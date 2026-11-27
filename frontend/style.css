@@ -166,6 +166,41 @@ button:disabled { opacity: 0.4; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger:hover:not(:disabled) { border-color: var(--err); color: var(--err); }
 
+/* ---- template library ---- */
+
+#templates { margin-top: 20px; user-select: none; }
+.tpl-row-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); margin: 0 0 4px; }
+.tpl-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+
+.template-cell {
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 6px;
+    font-size: 10px;
+    line-height: 1.5;
+    min-height: 84px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    color: var(--text-dim);
+    overflow: hidden;
+    opacity: 0.5;
+}
+/* A cell is only interactive while a device control of its kind is selected. */
+.template-cell.enabled { cursor: pointer; color: var(--text); opacity: 1; }
+.template-cell.enabled:hover { border-color: var(--accent); }
+.template-cell.selected { border-color: var(--accent); background: rgba(79, 140, 255, 0.18); color: var(--text); opacity: 1; }
+
+.tpl-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tpl-num { color: var(--text-dim); flex-shrink: 0; }
+.tpl-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; border: 1px solid rgba(255, 255, 255, 0.3); display: inline-block; }
+.tpl-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tpl-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tpl-type { color: var(--accent); font-weight: 600; }
+.tpl-led { display: flex; align-items: center; gap: 3px; }
+.tpl-empty { font-style: italic; }
+
 /* ---- config form ---- */
 
 .field { margin-bottom: 12px; }

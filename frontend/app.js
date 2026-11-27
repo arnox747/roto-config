@@ -45,6 +45,10 @@ const state = {
     midiSetups: [], // every MIDI setup on the device (enumerated)
     plugin: { hash: null, name: '', type: null, knob: [], button: [] },
     selected: null, // { scope: 'midi'|'plugin', kind: 'knob'|'button', index }
+    // Template library: 8 stored knob configs + 8 stored button configs.
+    // In-memory app state, not on the device.
+    templates: { knob: [], button: [] },
+    selectedTemplate: null, // { kind: 'knob'|'button', index }
     pluginList: [], // every plugin stored on the device (enumerated)
     dawPluginHash: null, // hash the DAW has loaded (badge source)
     dawPluginName: '', // name the device display shows (the DAW owns it)
@@ -795,10 +799,13 @@ function renderConfig() {
 
 function selectControl(scope, kind, index) {
     state.selected = { scope, kind, index };
+    // A template only stays selected while a control of its kind is selected.
+    if (state.selectedTemplate && state.selectedTemplate.kind !== kind) state.selectedTemplate = null;
     renderConfig();
     renderMidi();
     renderPlugin();
     renderDevice();
+    renderTemplates();
 }
 
 // Device-shape selection: the clickable targets are the encoders (knobs) and
@@ -813,9 +820,97 @@ function selectDeviceControl(kind, i) {
 }
 
 function clearDeviceSelection() {
+    state.selected = null;
+    state.selectedTemplate = null;
     for (const enc of deviceRefs.encoders) enc.classList.remove('selected');
     for (const sw of deviceRefs.switches) sw.classList.remove('selected');
     updateSwapArrows();
+    renderTemplates();
+}
+
+//
+// Template library — 8 knob + 8 button slots under the device. Each slot
+// stores a copy of a control config (in-memory only, not on the device).
+// A slot is selectable only while a device control of the same kind is
+// selected; the pair is the target of the save/apply actions.
+//
+
+const TEMPLATE_COUNT = 8;
+const KNOB_TYPE_NAMES = { 0: 'KNOB', 1: 'STEP', 2: 'CENTER INDENT' };
+const BUTTON_TYPE_NAMES = { 0: 'PUSH', 1: 'TOGGLE' };
+const indentLabel = (v) => (v === 255 || v === undefined || v === null ? 'off' : String(v));
+
+// buildTemplates() stashes node references here so rendering avoids lookups.
+const templateRefs = { knob: [], button: [] };
+
+function templateCellContent(kind, index, cfg) {
+    const top = el('div', { class: 'tpl-top' },
+        el('span', { class: 'tpl-num' }, String(index + 1)));
+    if (!cfg)
+        return [top, el('span', { class: 'tpl-empty' }, 'empty')];
+    top.appendChild(el('span', { class: 'tpl-swatch', style: `background:${getColorScheme(cfg.colorScheme).bgColor}` }));
+    top.appendChild(el('span', { class: 'tpl-name' }, cfg.controlName || '(unnamed)'));
+    const parts = [top];
+    const typeName = kind === 'knob' ? KNOB_TYPE_NAMES[cfg.hapticMode] : BUTTON_TYPE_NAMES[cfg.hapticMode];
+    parts.push(el('div', { class: 'tpl-line tpl-type' }, typeName ?? `type ${cfg.hapticMode}`));
+    parts.push(el('div', { class: 'tpl-line' }, `min ${cfg.minValue}  max ${cfg.maxValue}`));
+    if (kind === 'knob') {
+        parts.push(el('div', { class: 'tpl-line' }, `${cfg.hapticSteps} steps`));
+        parts.push(el('div', { class: 'tpl-line' }, `indent ${indentLabel(cfg.hapticIndent1)} · ${indentLabel(cfg.hapticIndent2)}`));
+    } else {
+        parts.push(el('div', { class: 'tpl-line tpl-led' },
+            el('span', { class: 'tpl-swatch', style: `background:${getColorScheme(cfg.ledOnColor).bgColor}` }),
+            'ON',
+            el('span', { class: 'tpl-swatch', style: `background:${getColorScheme(cfg.ledOffColor).bgColor}` }),
+            'OFF'));
+    }
+    return parts;
+}
+
+function buildTemplates() {
+    const wrap = $('templates');
+    wrap.appendChild(el('h2', null, 'Templates'));
+    const mkRow = (kind, label) => {
+        wrap.appendChild(el('div', { class: 'tpl-row-label' }, label));
+        const row = el('div', { class: 'tpl-row', 'data-kind': kind });
+        for (let i = 0; i < TEMPLATE_COUNT; i++) {
+            const cell = el('div', { class: 'template-cell', 'data-kind': kind, 'data-index': String(i) });
+            cell.addEventListener('click', () => selectTemplateCell(kind, i));
+            row.appendChild(cell);
+            templateRefs[kind].push(cell);
+        }
+        wrap.appendChild(row);
+    };
+    mkRow('knob', 'Knob templates');
+    mkRow('button', 'Button templates');
+    renderTemplates();
+}
+
+// Repaints every slot's attribute summary plus its enabled/selected state:
+// enabled means a device control of that kind is selected.
+function renderTemplates() {
+    if (!templateRefs.knob.length) return; // not built yet (e.g. no backend bridge)
+    for (const kind of ['knob', 'button']) {
+        const enabled = !!(state.selected && state.selected.kind === kind);
+        for (let i = 0; i < TEMPLATE_COUNT; i++) {
+            const cell = templateRefs[kind][i];
+            cell.classList.toggle('enabled', enabled);
+            cell.classList.toggle('selected', !!(state.selectedTemplate
+                && state.selectedTemplate.kind === kind && state.selectedTemplate.index === i));
+            cell.replaceChildren(...templateCellContent(kind, i, state.templates[kind][i]));
+        }
+    }
+}
+
+// A template is selectable only while a device control of the same kind is
+// selected; clicking the active slot again deselects it.
+function selectTemplateCell(kind, index) {
+    if (!state.selected || state.selected.kind !== kind) return;
+    if (state.selectedTemplate && state.selectedTemplate.kind === kind && state.selectedTemplate.index === index)
+        state.selectedTemplate = null;
+    else
+        state.selectedTemplate = { kind, index };
+    renderTemplates();
 }
 
 // Show the swap chevrons for the selected control, one side per existing
@@ -1123,6 +1218,7 @@ function init() {
     }
 
     buildDevice();
+    buildTemplates();
 
     api.on('log', (line) => logLine(line));
     api.on('connected', onConnected);
