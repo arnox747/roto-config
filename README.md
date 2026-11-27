@@ -32,11 +32,17 @@ equivalent (not pixel-identical) to the shipped editor.
 
 Things the shipped app can't do:
 
-- **Browse and edit any stored plugin.** The "Show plugins" pane enumerates
-every plugin stored on the device (its stored config is read by plugin
-hash, so the DAW isn't involved). The shipped app can only edit whichever
-plugin the DAW happens to be holding. The DAW-current plugin is badged
-"current" in the list.
+- **Browse, edit and delete any stored plugin.** The "Show plugins" pane
+enumerates every plugin stored on the device (its stored config is read by
+plugin hash, so the DAW isn't involved). The shipped app can only edit
+whichever plugin the DAW happens to be holding. The DAW-current plugin is
+badged "current" in the list; the × on an entry removes it from the device
+(`PLUGIN_CLEAR_PLUGIN` — its store entry and all control configs are erased,
+the DAW session is unaffected).
+- **Load a profile for a different plugin = replace.** When a loaded profile
+is for a plugin other than the one currently mapped, the dialog offers
+*Replace*: the current plugin is removed from the device and the profile's
+plugin is installed in its place, with the editor following the new plugin.
 - **Browse and switch MIDI setups.** "Show setups" lists all 32 setups;
 picking one re-targets the editor *and* switches the physical device to it
 (`MIDI_SET_SETUP` — a protocol command the shipped app never sends; its UI

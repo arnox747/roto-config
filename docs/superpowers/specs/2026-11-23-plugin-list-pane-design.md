@@ -49,9 +49,16 @@ definition with a new one (see profile overwrite feature).
   `loadPluginInfo`, used for the badge).
 
 ## Non-goals
-- No deleting plugins from the device, no renaming, no search, no per-plugin
-  export (the shipped app has Export All; not requested here).
-- No live update of the list while open (re-open refreshes).
+- No renaming, no search, no per-plugin export (the shipped app has Export
+  All; not requested here).
+- No live update of the list while open (re-open refreshes; profile install/
+  replace and entry removal re-enumerate while open).
+
+> **Update (2026-11-27):** deleting plugins was originally a non-goal and is
+> now implemented on request: each plugin entry has a × remove button
+> (`PLUGIN_CLEAR_PLUGIN`), and a profile loaded for a different plugin
+> REPLACES the current one (old store entry removed, profile's plugin
+> installed, editor retargeted) instead of installing alongside it.
 
 ## Tests
 - Shim: `pluginGetFirstPlugin`/`pluginGetNextPlugin` served from a per-test

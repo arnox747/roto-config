@@ -518,42 +518,44 @@ test('loading a plugin profile replaces the current plugin configuration', async
     assert.equal(shim.document.body.children.length, 0, 'progress modal closed after load');
 });
 
-test('mismatched plugin profile offers cancel or overwrite', async () => {
+test('mismatched plugin profile offers cancel or replace', async () => {
     const shim = await connectedPlugin();
-    shim.profiles.push({ filePath: 'other.json', text: JSON.stringify({
+    shim.pluginGet.result = { unconfigured: false, pluginName: 'MyPlugin' }; // current plugin is stored
+    const profile = {
         version: 1, type: 'PLUGIN', name: 'Other', hash: 'ffffffffffffffff',
         knobs: [{ controlIndex: 0, mappedParam: 1, paramHash: '0000000000000000', controlName: 'X', stepNames: [] }],
         buttons: [],
-    }) });
+    };
+    shim.profiles.push({ filePath: 'other.json', text: JSON.stringify(profile) });
     shim.byId['profile-load'].dispatch('click');
     await shim.tick();
     assert.ok(!shim.calls.find((c) => c[0] === 'pluginSetKnobConfig'), 'no writes for a mismatched hash');
-    assert.ok(!shim.calls.find((c) => c[0] === 'pluginClearKnobConfig'), 'no clears for a mismatched hash');
+    assert.ok(!shim.calls.find((c) => c[0] === 'pluginAddPlugin'), 'no install until Replace');
     const overlay = shim.document.body.querySelector('.modal-overlay');
     assert.ok(overlay, 'mismatch modal shown');
-    assert.match(overlay.querySelector('.modal-title').textContent, /Plugin mismatch/);
+    assert.match(overlay.querySelector('.modal-title').textContent, /Replace plugin/);
     assert.match(overlay.querySelector('.modal-message').textContent, /not the current plugin/);
+    assert.match(overlay.querySelector('.modal-message').textContent, /MyPlugin/, 'names both plugins');
 
     // Cancel: no device writes.
     const btns = overlay.querySelectorAll('.modal-btn');
-    assert.deepEqual(btns.map((b) => b.textContent), ['Cancel', 'Overwrite'], 'cancel + overwrite options');
+    assert.deepEqual(btns.map((b) => b.textContent), ['Cancel', 'Replace'], 'cancel + replace options');
     btns[0].dispatch('click');
     await shim.tick();
     assert.equal(shim.document.body.children.length, 0, 'modal closes on Cancel');
-    assert.ok(!shim.calls.find((c) => c[0] === 'pluginAddPlugin'), 'Cancel writes nothing');
+    assert.ok(!shim.calls.find((c) => c[0] === 'pluginClearPlugin'), 'Cancel writes nothing');
 
-    // Overwrite: installs the profile under the FILE's hash.
-    shim.profiles.push({ filePath: 'other.json', text: JSON.stringify({
-        version: 1, type: 'PLUGIN', name: 'Other', hash: 'ffffffffffffffff',
-        knobs: [{ controlIndex: 0, mappedParam: 1, paramHash: '0000000000000000', controlName: 'X', stepNames: [] }],
-        buttons: [],
-    }) });
+    // Replace: removes the current plugin and installs the profile under the FILE's hash.
+    shim.profiles.push({ filePath: 'other.json', text: JSON.stringify(profile) });
     shim.byId['profile-load'].dispatch('click');
     await shim.tick();
-    const overlay2 = shim.document.body.querySelector('.modal-overlay');
-    overlay2.querySelectorAll('.modal-btn')[1].dispatch('click');
+    shim.document.body.querySelector('.modal-overlay').querySelectorAll('.modal-btn')[1].dispatch('click'); // Replace
     await shim.tick();
     const target = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+    const current = [1, 2, 3, 4, 5, 6, 7, 8];
+    const clears = shim.calls.filter((c) => c[0] === 'pluginClearPlugin');
+    assert.deepEqual(clears[0][1], current, 'current plugin removed from the store first');
+    assert.deepEqual(clears[1][1], target, 'pre-existing target cleared before re-add');
     const add = shim.calls.find((c) => c[0] === 'pluginAddPlugin');
     assert.deepEqual(add[1], target, 'plugin registered under the file hash');
     assert.equal(add[2], 'Other', 'file name used');
@@ -561,7 +563,8 @@ test('mismatched plugin profile offers cancel or overwrite', async () => {
     assert.ok(setK, 'profile knob written');
     assert.deepEqual(setK[1], target, 'written to the file hash, not the current plugin');
     assert.equal(setK[2], 0);
-    assert.ok(!shim.calls.find((c) => c[0] === 'pluginClearPlugin'), 'unconfigured slot needs no clear');
+    assert.deepEqual(shim.state.plugin.hash, target, 'editor retargeted at the installed plugin');
+    assert.equal(shim.byId['plugin-name'].textContent, 'Other', 'pane name follows the new plugin');
     assert.equal(shim.document.body.children.length, 0, 'progress modal closed');
 
     shim.profiles.push({ filePath: 'bad.json', text: '{not json' });
@@ -571,9 +574,9 @@ test('mismatched plugin profile offers cancel or overwrite', async () => {
     assert.ok(!shim.calls.slice(before).find((c) => c[0] === 'pluginSetKnobConfig'), 'invalid JSON rejected');
 });
 
-test('overwriting an already-stored plugin clears it before re-adding (no duplicate entry)', async () => {
+test('replacing removes the current plugin and installs the profile plugin (one entry per hash)', async () => {
     const shim = await connectedPlugin();
-    shim.pluginGet.result = { unconfigured: false, pluginName: 'Old Version' }; // hash already on the device
+    shim.pluginGet.result = { unconfigured: false, pluginName: 'Old Version' }; // hashes already on the device
     shim.profiles.push({ filePath: 'other.json', text: JSON.stringify({
         version: 1, type: 'PLUGIN', name: 'Other', hash: 'ffffffffffffffff',
         knobs: [{ controlIndex: 2, mappedParam: 1, paramHash: '0000000000000000', controlName: 'X', stepNames: [] }],
@@ -581,16 +584,21 @@ test('overwriting an already-stored plugin clears it before re-adding (no duplic
     }) });
     shim.byId['profile-load'].dispatch('click');
     await shim.tick();
-    shim.document.body.querySelector('.modal-overlay').querySelectorAll('.modal-btn')[1].dispatch('click'); // Overwrite
+    shim.document.body.querySelector('.modal-overlay').querySelectorAll('.modal-btn')[1].dispatch('click'); // Replace
     await shim.tick();
     const sameHash = (h, ref) => JSON.stringify(h) === JSON.stringify(ref);
+    const current = [1, 2, 3, 4, 5, 6, 7, 8];
+    const target = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+    const clears = shim.calls.filter((c) => c[0] === 'pluginClearPlugin');
+    assert.deepEqual(clears[0][1], current, 'the replaced plugin is cleared from the store');
+    assert.deepEqual(clears[1][1], target, 'stored target cleared before re-add');
     const clearAt = shim.calls.findIndex((c) => c[0] === 'pluginClearPlugin');
     const addAt = shim.calls.findIndex((c) => c[0] === 'pluginAddPlugin');
-    assert.ok(clearAt !== -1, 'stored plugin cleared before re-add');
-    assert.ok(addAt !== -1 && clearAt < addAt, 'clear ordered before add — one entry per hash');
-    const current = [1, 2, 3, 4, 5, 6, 7, 8];
+    assert.ok(addAt !== -1 && clearAt < addAt, 'clears ordered before add — one entry per hash');
     const touch = (c) => ['pluginSetKnobConfig', 'pluginClearKnobConfig', 'pluginSetButtonConfig', 'pluginClearButtonConfig'].includes(c[0]) && sameHash(c[1], current);
-    assert.ok(!shim.calls.find(touch), 'current plugin untouched by an overwrite of a different hash');
+    assert.ok(!shim.calls.find(touch), 'current plugin config slots untouched (only its store entry removed)');
+    assert.deepEqual(shim.state.plugin.hash, target, 'editor now targets the installed plugin');
+    assert.equal(shim.byId['plugin-name'].textContent, 'Other', 'pane name follows the installed plugin');
 });
 
 test('plugin list pane enumerates stored plugins, retargets the editor, and closes', async () => {
@@ -649,6 +657,47 @@ test('selecting a different plugin clears the previous plugin\'s control selecti
     assert.equal(shim.byId['config-panel'].style.display, 'none', 'stale config panel hidden');
 });
 
+test('removing a plugin from the list pane deletes it from the device store', async () => {
+    const shim = await connectedPlugin();
+    shim.pluginIter.entries = [
+        { pluginHash: [1, 2, 3, 4, 5, 6, 7, 8], pluginName: 'MyPlugin', pluginType: 0 },
+        { pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Vintage Delay', pluginType: 0 },
+    ];
+    shim.byId['plugin-list-btn'].dispatch('click');
+    await shim.tick();
+    const pane = shim.byId['plugin-list'];
+    const entries = pane.querySelectorAll('.pl-entry');
+    assert.equal(entries.length, 2, 'both stored plugins listed');
+    assert.equal(pane.querySelectorAll('.pl-remove').length, 2, 'each plugin entry has a remove button');
+
+    // Editor is on the first plugin: removing the second only re-lists.
+    const before = shim.calls.length;
+    entries[1].querySelector('.pl-remove').dispatch('click');
+    await shim.tick();
+    const clear = shim.calls.slice(before).find((c) => c[0] === 'pluginClearPlugin');
+    assert.deepEqual(clear[1], [9, 9, 9, 9, 9, 9, 9, 9], 'removed plugin cleared from the device');
+    assert.deepEqual(shim.pluginIter.entries.map((e) => e.pluginName), ['MyPlugin'], 'store no longer lists the plugin');
+    assert.equal(pane.querySelectorAll('.pl-entry').length, 1, 'list re-enumerated after removal');
+    assert.deepEqual(shim.state.plugin.hash, [1, 2, 3, 4, 5, 6, 7, 8], 'editor target unchanged (not the removed one)');
+});
+
+test('removing the plugin the editor targets retargets the editor at the first remaining', async () => {
+    const shim = await connectedPlugin();
+    shim.pluginIter.entries = [
+        { pluginHash: [1, 2, 3, 4, 5, 6, 7, 8], pluginName: 'MyPlugin', pluginType: 0 },
+        { pluginHash: [9, 9, 9, 9, 9, 9, 9, 9], pluginName: 'Vintage Delay', pluginType: 0 },
+    ];
+    shim.byId['plugin-list-btn'].dispatch('click');
+    await shim.tick();
+    shim.byId['plugin-list'].querySelectorAll('.pl-entry')[1].dispatch('click'); // select Vintage Delay
+    await shim.tick();
+    shim.byId['plugin-list'].querySelectorAll('.pl-entry')[0].querySelector('.pl-remove').dispatch('click'); // remove MyPlugin
+    await shim.tick();
+    assert.deepEqual(shim.calls.find((c) => c[0] === 'pluginClearPlugin')[1], [1, 2, 3, 4, 5, 6, 7, 8], 'targeted plugin cleared from the device');
+    assert.deepEqual(shim.state.plugin.hash, [9, 9, 9, 9, 9, 9, 9, 9], 'editor retargeted at the remaining plugin');
+    assert.equal(shim.byId['plugin-name'].textContent, 'Vintage Delay', 'pane name follows the retarget');
+});
+
 test('MIDI tab list pane enumerates the device setups and retargets the editor', async () => {
     const shim = await connectedMidi();
     shim.pluginIter.entries = [
@@ -665,6 +714,7 @@ test('MIDI tab list pane enumerates the device setups and retargets the editor',
     assert.ok(!/current/.test(entries[3].textContent), 'other setup not badged');
     assert.equal(entries[0].querySelector('.pl-num'), null, 'MIDI setups are not numbered');
     assert.ok(!/pl-hash-indented/.test(entries[0].querySelector('.pl-hash').className), 'MIDI slot number not indented');
+    assert.equal(pane.querySelectorAll('.pl-remove').length, 0, 'MIDI setups are not removable (fixed 32 slots)');
 
     // Selecting another setup retargets the editor at its configs.
     const before = shim.calls.length;

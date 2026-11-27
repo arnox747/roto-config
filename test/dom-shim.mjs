@@ -159,9 +159,18 @@ function makeBackend(calls, listeners, profiles, pluginGet, pluginIter, pluginCu
         pluginClearButtonConfig: push('pluginClearButtonConfig'),
         saveProfile: async (name, text) => { calls.push(['saveProfile', name, text]); return name; },
         loadProfile: async () => { calls.push('loadProfile'); return profiles.length ? profiles.shift() : null; },
-        pluginAddPlugin: push('pluginAddPlugin'),
+        // The fake store stays self-consistent like the device's: adding a
+        // plugin lists it for first/next, clearing it drops it.
+        pluginAddPlugin: async (h, name) => {
+            calls.push(['pluginAddPlugin', h, name]);
+            if (!pluginIter.entries.some((e) => JSON.stringify(e.pluginHash) === JSON.stringify(h)))
+                pluginIter.entries.push({ pluginHash: h, pluginName: name, pluginType: 0 });
+        },
         pluginSetPluginName: push('pluginSetPluginName'),
-        pluginClearPlugin: push('pluginClearPlugin'),
+        pluginClearPlugin: async (h) => {
+            calls.push(['pluginClearPlugin', h]);
+            pluginIter.entries = pluginIter.entries.filter((e) => JSON.stringify(e.pluginHash) !== JSON.stringify(h));
+        },
         factoryReset: push('factoryReset'),
         showTextInputDialog: ok({ response: 'NewName' }),
         showColorPickerDialog: ok({ response: 5 }),

@@ -496,6 +496,12 @@ function renderList() {
         const entry = el('div', { class: 'pl-entry' + (isTarget ? ' selected' : '') + (midi ? '' : ' numbered') },
             midi ? null : el('span', { class: 'pl-num' }, String(i + 1)),
             body);
+        if (!midi) {
+            // Per-plugin removal (MIDI setups are fixed 32 slots — nothing to remove).
+            const remove = el('button', { class: 'pl-remove', title: 'Remove plugin from device' }, '×');
+            remove.addEventListener('click', (e) => { e.stopPropagation?.(); void removeListedPlugin(it); });
+            entry.appendChild(remove);
+        }
         entry.addEventListener('click', () => void (midi ? selectListedSetup(it.setupIndex) : selectListedPlugin(it)));
         pane.appendChild(entry);
     }
@@ -518,6 +524,32 @@ async function selectListedPlugin(p) {
     await loadPluginConfigs(); // keyed by the new hash; renders plugin/device/config
     renderGroups();
     renderList(); // refresh selection highlight
+}
+
+// Delete a stored plugin from the device: PLUGIN_CLEAR_PLUGIN drops its store
+// entry and all 128 control configs. The DAW session is unaffected (the DAW
+// owns which plugin is current). If the editor was targeting the removed
+// plugin, retarget at the first remaining one — or clear the target.
+async function removeListedPlugin(p) {
+    const label = p.pluginName || hex(p.pluginHash);
+    if (!confirm(`Remove “${label}” from the device? Its stored configuration will be erased.`)) return;
+    try { await call(api.pluginClearPlugin, p.pluginHash); } catch { return; } // call() already toasted
+    await enumeratePlugins();
+    if (state.plugin.hash && hex(p.pluginHash) === hex(state.plugin.hash)) {
+        if (state.pluginList.length) await selectListedPlugin(state.pluginList[0]);
+        else {
+            state.plugin.hash = null;
+            state.plugin.name = '';
+            state.plugin.knob.fill(null);
+            state.plugin.button.fill(null);
+            clearDeviceSelection();
+            state.selected = null;
+            renderPlugin();
+            renderDevice();
+            renderConfig();
+        }
+    }
+    renderList();
 }
 
 // Retarget the editor at the selected setup. No device write is involved —
@@ -1406,26 +1438,32 @@ function init() {
         const withBytes = profileEntryToBytes;
         if (profile.hash !== hex(state.plugin.hash)) {
             // The device stores configs per plugin hash and the DAW owns which
-            // plugin is current, so the best we can do is install the profile
-            // for ITS plugin — it applies when that plugin is loaded.
+            // plugin is current, so a profile for a different plugin REPLACES
+            // the current mapping: the old plugin's store entry is removed and
+            // the profile's plugin is installed in its place.
             const target = hexToBytes(profile.hash);
             showModal({
-                title: 'Plugin mismatch',
-                message: `This profile is for “${profile.name || profile.hash}”, not the current plugin (“${state.plugin.name}”). Overwrite the stored configuration of that plugin? It will apply when it is loaded in the DAW.`,
+                title: 'Replace plugin?',
+                message: `This profile is for “${profile.name || profile.hash}”, not the current plugin (“${state.plugin.name}”). Replace the current plugin? It will be removed from the device and the profile installed under “${profile.name || profile.hash}”.`,
                 buttons: [
                     { label: 'Cancel' },
-                    { label: 'Overwrite', primary: true, onClick: async () => {
-                        const existing = await call(api.pluginGetPlugin, target);
+                    { label: 'Replace', primary: true, onClick: async () => {
                         const ops = [];
+                        const current = await call(api.pluginGetPlugin, state.plugin.hash);
+                        if (!current.unconfigured) ops.push(() => call(api.pluginClearPlugin, state.plugin.hash)); // drop the old mapping
+                        const existing = await call(api.pluginGetPlugin, target);
                         if (!existing.unconfigured) ops.push(() => call(api.pluginClearPlugin, target));
                         ops.push(() => call(api.pluginAddPlugin, target, profile.name || ''));
                         for (const k of profile.knobs.filter(loadable))
                             ops.push(() => call(api.pluginSetKnobConfig, target, k.controlIndex, withBytes(k)));
                         for (const b of profile.buttons.filter(loadable))
                             ops.push(() => call(api.pluginSetButtonConfig, target, b.controlIndex, withBytes(b)));
-                        if (await runOps(ops, `Installing “${profile.name || profile.hash}”`)) {
+                        if (await runOps(ops, `Replacing plugin with “${profile.name || profile.hash}”`)) {
                             toast('Profile installed');
-                            if (state.listOpen) { await enumeratePlugins(); renderList(); } // new plugin in the store
+                            await enumeratePlugins(); // store changed: refresh the list
+                            // The editor follows the installed plugin.
+                            const entry = state.pluginList.find((p) => hex(p.pluginHash) === profile.hash);
+                            await selectListedPlugin(entry ?? { pluginHash: target, pluginName: profile.name || '' });
                         }
                     } },
                 ],
