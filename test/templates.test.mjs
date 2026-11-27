@@ -39,10 +39,12 @@ const cells = (shim, kind) => tpl(shim).querySelectorAll('.template-cell')
 const toasts = (shim) => shim.byId['toasts'].textContent;
 
 // The shape a MIDI knob template is stored in: no control name and no
-// step names — those are unique to each control.
+// step names — those are unique to each control. The mapping values
+// (channel 2, param 10) deliberately differ from the shim's target knob
+// (channel 1, param 7) so tests can prove the target's mapping wins.
 const storedMidiKnob = {
-    type: 'MIDI', setupIndex: 0, controlIndex: 3, controlMode: 0, controlChannel: 1,
-    controlParam: 7, nrpnAddress: 0, minValue: 0, maxValue: 127,
+    type: 'MIDI', setupIndex: 0, controlIndex: 3, controlMode: 0, controlChannel: 2,
+    controlParam: 10, nrpnAddress: 512, minValue: 0, maxValue: 127,
     colorScheme: 2, hapticMode: 1, hapticIndent1: 25, hapticIndent2: 128, hapticSteps: 8,
 };
 
@@ -232,11 +234,12 @@ test('saving an unconfigured control into a template is refused', async () => {
     assert.ok(toasts(shim).includes('no configuration to save'));
 });
 
-test('apply template → control writes the template but keeps the target name', async () => {
+test('apply template → control keeps the target mapping, name and step names', async () => {
     const shim = await connectedMidi();
     shim.state.templates.knob[1] = { scope: 'midi', config: { ...storedMidiKnob } };
 
-    // Configured target: the template's values apply, its own name rides along.
+    // Configured target: the template's values apply, its own CC mapping
+    // is never overwritten by the template's.
     dev(shim).querySelector('#encoder_0 .knob').dispatch('click');
     cells(shim, 'knob')[1].dispatch('click');
     tplBtn(shim, '#tpl-apply').dispatch('click');
@@ -247,20 +250,19 @@ test('apply template → control writes the template but keeps the target name',
     assert.equal(save[2], 0, 'control index');
     assert.equal(save[3].colorScheme, 2, 'template values written');
     assert.equal(save[3].hapticSteps, 8, 'template values written');
+    assert.equal(save[3].controlChannel, 1, 'target keeps its own CC channel');
+    assert.equal(save[3].controlParam, 7, 'target keeps its own CC number');
+    assert.equal(save[3].nrpnAddress, 0, 'target keeps its own NRPN address');
     assert.equal(save[3].controlName, 'Knob A', 'target keeps its own name');
     assert.deepEqual(save[3].stepNames, Array(16).fill(''), 'target step names carried');
     assert.ok(toasts(shim).includes('Saved'), 'save toast');
 
-    // Unconfigured target: it has no name of its own, so an empty one is written.
+    // Unmapped target (no CC/NRPN): refused, nothing written.
     dev(shim).querySelector('#encoder_3 .knob').dispatch('click');
     tplBtn(shim, '#tpl-apply').dispatch('click');
     await shim.tick();
-    const saves = shim.calls.filter((c) => c[0] === 'midiSetKnobConfig');
-    assert.equal(saves.length, 2, 'second write for knob 4');
-    save = saves[1];
-    assert.equal(save[2], 3, 'control index');
-    assert.equal(save[3].controlName, '', 'unconfigured target gets an empty name');
-    assert.deepEqual(save[3].stepNames, Array(16).fill(''));
+    assert.equal(shim.calls.filter((c) => c[0] === 'midiSetKnobConfig').length, 1, 'unmapped target not written');
+    assert.ok(toasts(shim).includes('no CC/NRPN mapping'), 'explanatory toast');
 });
 
 test('applying a MIDI template to a plugin control is refused', async () => {
@@ -276,11 +278,13 @@ test('applying a MIDI template to a plugin control is refused', async () => {
     assert.ok(toasts(shim).includes('holds a midi config'), 'explanatory toast');
 });
 
-test('apply template → plugin control writes through pluginSetKnobConfig', async () => {
+test('apply template → plugin control keeps the target mapping, name and step names', async () => {
     const shim = await connectedPlugin();
+    // Template mapping (param 9, 9-hash) deliberately differs from the
+    // shim's knob 2 (param 4, 1-hash) so the target's mapping must win.
     const cfg = {
         type: 'PLUGIN', pluginHash: [1, 2, 3, 4, 5, 6, 7, 8], controlIndex: 1, mappedParam: 9,
-        paramHash: [1, 1, 1, 1, 1, 1, 1, 1], macroParam: true, minValue: 0, maxValue: 16383,
+        paramHash: [9, 9, 9, 9, 9, 9, 9, 9], macroParam: true, minValue: 0, maxValue: 16383,
         colorScheme: 4, hapticMode: 0, hapticIndent1: 255, hapticIndent2: 255, hapticSteps: 0,
     };
     shim.state.templates.knob[0] = { scope: 'plugin', config: cfg };
@@ -291,8 +295,19 @@ test('apply template → plugin control writes through pluginSetKnobConfig', asy
     const save = shim.calls.find((c) => c[0] === 'pluginSetKnobConfig');
     assert.ok(save, 'pluginSetKnobConfig was called');
     assert.equal(save[2], 1, 'control index');
-    assert.equal(save[3].mappedParam, 9, 'template values written');
-    assert.deepEqual(save[3].paramHash, [1, 1, 1, 1, 1, 1, 1, 1]);
+    assert.equal(save[3].colorScheme, 4, 'template values written');
+    assert.equal(save[3].maxValue, 16383, 'template values written');
+    assert.equal(save[3].mappedParam, 4, 'target keeps its own mapped param');
+    assert.deepEqual(save[3].paramHash, [1, 1, 1, 1, 1, 1, 1, 1], 'target keeps its own param hash');
+    assert.equal(save[3].macroParam, false, 'target keeps its own macro param');
     assert.equal(save[3].controlName, 'Mix', 'target keeps its own name');
     assert.deepEqual(save[3].stepNames, Array(16).fill(''), 'target step names carried');
+
+    // Unmapped target (all-zero hash is the unmapped form): refused.
+    shim.state.plugin.knob[2] = { ...shim.state.plugin.knob[2], mappedParam: 0, paramHash: Array(8).fill(0) };
+    dev(shim).querySelector('#encoder_2 .knob').dispatch('click');
+    tplBtn(shim, '#tpl-apply').dispatch('click');
+    await shim.tick();
+    assert.equal(shim.calls.filter((c) => c[0] === 'pluginSetKnobConfig').length, 1, 'unmapped target not written');
+    assert.ok(toasts(shim).includes('no param mapping'), 'explanatory toast');
 });

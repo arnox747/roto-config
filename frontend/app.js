@@ -48,6 +48,8 @@ const state = {
     // Template library: 8 stored knob configs + 8 stored button configs.
     // Each slot is null or { scope: 'midi'|'plugin', config }; the config
     // omits the control name and step names, which are unique per control.
+    // The DAW-created mapping (param hash / CC) is stored but never applied
+    // — apply only targets already-mapped controls, which keep their own.
     // In-memory app state, not on the device.
     templates: { knob: [], button: [] },
     selectedTemplate: null, // { kind: 'knob'|'button', index }
@@ -944,7 +946,9 @@ function selectTemplateCell(kind, index) {
 // A template stores a full copy of a control config plus the scope (MIDI or
 // plugin) it came from. Applying across scopes is refused: the write
 // protocols differ (MIDI addresses vs mapped param/param hash), and a
-// partial config would corrupt the control.
+// partial config would corrupt the control. Applying is also refused while
+// the target has no DAW-created mapping, and the target's own mapping is
+// never overwritten.
 
 // Copies a control config for template storage. The control name and step
 // names are unique to each control and are never stored; on apply, the
@@ -969,9 +973,21 @@ function saveControlToTemplate() {
     toast(`Saved ${sel.kind} ${sel.index + 1} → template ${tpl.index + 1}`);
 }
 
+// A template only applies to a control that already has a DAW-created
+// mapping: any configured address (CC/NRPN/...) in MIDI mode, a non-zero
+// param hash in plugin mode (an all-zero hash is the unmapped form).
+function mappingMissing(cur, scope) {
+    if (!cur || cur.unconfigured) return true;
+    if (scope === 'plugin')
+        return !(Array.isArray(cur.paramHash) && cur.paramHash.some((b) => b !== 0));
+    return false;
+}
+
 // template → control: write the stored template to the selected control.
 // The protocol always writes a name and the step names, and templates
 // deliberately hold none — so the target's own values are carried over.
+// The target's DAW-created mapping likewise rides along, never the
+// template's, and applying to an unmapped control is refused.
 async function applyTemplateToControl() {
     const sel = state.selected, tpl = state.selectedTemplate;
     if (!sel || !tpl || sel.kind !== tpl.kind) return;
@@ -981,8 +997,26 @@ async function applyTemplateToControl() {
         toast(`Template ${tpl.index + 1} holds a ${entry.scope} config — select a ${entry.scope} ${sel.kind}`, 'warn');
         return;
     }
-    const cur = (sel.scope === 'midi' ? state.midi : state.plugin)[sel.kind][sel.index] || {};
+    const cur = (sel.scope === 'midi' ? state.midi : state.plugin)[sel.kind][sel.index];
+    if (mappingMissing(cur, sel.scope)) {
+        toast(sel.scope === 'midi'
+            ? `${sel.kind} ${sel.index + 1} has no CC/NRPN mapping — configure it first`
+            : `${sel.kind} ${sel.index + 1} has no param mapping — assign a plugin param first`, 'warn');
+        return;
+    }
     const out = copyConfig(entry.config);
+    // The target's own mapping, name and step names ride along; everything
+    // else (range, color, haptics, LED) comes from the template.
+    if (sel.scope === 'midi') {
+        out.controlMode = cur.controlMode;
+        out.controlChannel = cur.controlChannel;
+        out.controlParam = cur.controlParam;
+        out.nrpnAddress = cur.nrpnAddress;
+    } else {
+        out.mappedParam = cur.mappedParam;
+        out.paramHash = [...cur.paramHash];
+        out.macroParam = cur.macroParam;
+    }
     out.controlName = cur.controlName ?? '';
     out.stepNames = Array.isArray(cur.stepNames) ? [...cur.stepNames] : Array(STEP_COUNT).fill('');
     await saveConfig(sel, out);
