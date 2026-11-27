@@ -19,7 +19,7 @@ const pluginIter = { entries: [
 const backend = {
     on: (ev, cb) => { (listeners[ev] ||= []).push(cb); },
     onFrontendReady: push('onFrontendReady'),
-    getVersion: ok({ major: 3, minor: 2, patch: 0, commit: 'dcf8018' }),
+    getVersion: ok({ major: 4, minor: 0, patch: 0, commit: 'f4aa959' }),
     getMode: ok({ mode: "PLUGIN", firstVisibleControlIndex: 0 }),
     setMode: push('setMode'),
     midiGetCurrentSetup: ok({ setupIndex: 0, setupName: 'SETUP 01' }),

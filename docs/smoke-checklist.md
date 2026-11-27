@@ -8,7 +8,7 @@ panel (bottom) visible; everything you do should show up there.
 
 - [ ] Plug in the Roto Control.
 - [ ] Status dot goes green, "Connected" appears (within a few seconds).
-- [ ] Firmware version shows: `firmware v3.2.0 (dcf8018)`.
+- [ ] Firmware version shows: `firmware v4.0.0 (f4aa959)`.
 - [ ] No firmware warning banner appears (device is on the version this app
   was built for).
 
@@ -82,7 +82,7 @@ older/different `.uf2` with the shipped ROTO-SETUP or any RP2040 flasher).
   device interaction still works.
 - [ ] Unplug/replug: the banner clears on disconnect and reappears on
   reconnect; it is not sticky across connections.
-- [ ] Restore the matching firmware (`v3.2.0 dcf8018`): on connect the dot
+- [ ] Restore the matching firmware (`v4.0.0 f4aa959`): on connect the dot
   is green, no banner appears.
 
 ## Failure notes

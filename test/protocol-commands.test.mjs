@@ -33,9 +33,9 @@ test('getVersion payload and 10-byte response decode', async () => {
     const b = protocol.getVersion();
     assert.deepEqual([...b.payload], [0x5A, 0x01, 0x01, 0x00, 0x00]);
     assert.equal(b.expectBytes, 10);
-    // commit "dcf8018" fills the 7-char field
-    const v = await handled(b, new Uint8Array([1, 2, 3, 0x64, 0x63, 0x66, 0x38, 0x30, 0x31, 0x38]));
-    assert.deepEqual(v, { major: 1, minor: 2, patch: 3, commit: 'dcf8018' });
+    // commit "f4aa959" fills the 7-char field
+    const v = await handled(b, new Uint8Array([1, 2, 3, 0x66, 0x34, 0x61, 0x61, 0x39, 0x35, 0x39]));
+    assert.deepEqual(v, { major: 1, minor: 2, patch: 3, commit: 'f4aa959' });
 });
 
 test('getVersion decodes a NUL-terminated short commit', async () => {
