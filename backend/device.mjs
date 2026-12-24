@@ -279,6 +279,23 @@ export async function connectDevice({ id, createPort, events }) {
         });
     }
 
+    // The device can hold a response until the next transmission (observed
+    // on v4.1.0 firmware): the first query times out, and a same-command
+    // re-send flushes the held frame, which decodes correctly against this
+    // retry. Reads are idempotent, so retrying once on failure is safe;
+    // writes are deliberately NOT retried (a held write response does not
+    // mean the write did not happen, so a re-send could double-apply). Any
+    // late duplicate response is dropped by the unexpected-response resync.
+    function sendReadWithRetry(buildRequest) {
+        return async () => {
+            try {
+                return await sendRequest(buildRequest());
+            } catch {
+                return await sendRequest(buildRequest());
+            }
+        };
+    }
+
     return {
         id,
 
@@ -298,8 +315,8 @@ export async function connectDevice({ id, createPort, events }) {
             events.onDisconnected?.({ id });
         },
 
-        getVersion: () => sendRequest(protocol.getVersion()),
-        getMode: () => sendRequest(protocol.getMode()),
+        getVersion: sendReadWithRetry(protocol.getVersion),
+        getMode: sendReadWithRetry(protocol.getMode),
         setMode: (mode, firstVisibleControlIndex) => sendRequest(protocol.setMode(mode, firstVisibleControlIndex)),
         factoryReset: () => sendRequest(protocol.factoryReset()),
 

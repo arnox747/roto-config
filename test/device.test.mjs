@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { connectDevice } from '../backend/device.mjs';
@@ -178,6 +178,49 @@ test('request times out when no response arrives', async () => {
     await assert.rejects(
         device.request({ payload: new Uint8Array([0x5A, 0x01, 0x01, 0, 0]), expectBytes: 2 }, 150),
         /timed out/);
+});
+
+test('getVersion retries once when the device holds the first response', async () => {
+    // The device can hold the version response until the next transmission;
+    // the first query times out and a same-command re-send flushes the held
+    // frame, which must decode correctly against the retry.
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+        const { port, device } = await connect();
+        const pending = device.getVersion();
+        await new Promise(r => setImmediate(r));
+        assert.equal(port.written.length, 1, 'the first version request is sent');
+
+        // Fire the response timeout; the retry is then queued and written.
+        mock.timers.tick(10000);
+        await new Promise(r => setImmediate(r));
+        assert.equal(port.written.length, 2, 'a same-command retry is sent after the timeout');
+        assert.deepEqual([...port.written[1]], [...port.written[0]], 'the retry re-sends the identical request');
+
+        // The retry's transmission flushes the held response frame.
+        port.feed(okResponse([4, 1, 0, ...Buffer.from('33ba9db', 'utf8')]));
+        const version = await pending;
+        assert.deepEqual(version, { major: 4, minor: 1, patch: 0, commit: '33ba9db' });
+    } finally {
+        mock.timers.reset();
+    }
+});
+
+test('getVersion gives up after a second failed attempt', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+        const { port, device } = await connect();
+        const pending = device.getVersion();
+        await new Promise(r => setImmediate(r));
+        mock.timers.tick(10000);          // first attempt times out -> retry sent
+        await new Promise(r => setImmediate(r));
+        assert.equal(port.written.length, 2);
+        mock.timers.tick(10000);          // retry times out -> propagate the failure
+        await assert.rejects(pending, /timed out/);
+        assert.equal(port.written.length, 2, 'no third attempt');
+    } finally {
+        mock.timers.reset();
+    }
 });
 
 test('close() closes the port, fires onDisconnected, and rejects pending requests', async () => {
