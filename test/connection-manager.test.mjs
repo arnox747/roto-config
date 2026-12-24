@@ -80,7 +80,7 @@ const testState = {
         { path: '/dev/roto-admin', vendorId: '2e8a', productId: 'f010', locationId: 'A' },
         { path: '/dev/other', vendorId: '0403', productId: '6001', locationId: 'B' },
     ],
-    versionResponse: versionBytes(4, 0, 0, 'f4aa959'),
+    versionResponse: versionBytes(4, 1, 0, '33ba9db'),
 };
 
 let fakes;
@@ -142,12 +142,12 @@ test('mismatch warns (device version + expected manifest) and still connects', a
     assert.equal(manifest.commitHash, getFirmwareManifest().commitHash);
     assert.ok(getConnectedDevice(), 'the app keeps the connection on a mismatch');
 
-    testState.versionResponse = versionBytes(4, 0, 0, 'f4aa959');
+    testState.versionResponse = versionBytes(4, 1, 0, '33ba9db');
     reset();
 });
 
 test('a commit-hash-only mismatch warns too', async () => {
-    testState.versionResponse = versionBytes(4, 0, 0, 'aaaa111');
+    testState.versionResponse = versionBytes(4, 1, 0, 'aaaa111');
 
     const mismatchesBefore = fakes.mismatches.length;
     const connectedBefore = fakes.events.connected;
@@ -155,7 +155,7 @@ test('a commit-hash-only mismatch warns too', async () => {
     await waitFor(() => fakes.mismatches.length === mismatchesBefore + 1);
     await waitFor(() => fakes.events.connected === connectedBefore + 1);
 
-    testState.versionResponse = versionBytes(4, 0, 0, 'f4aa959');
+    testState.versionResponse = versionBytes(4, 1, 0, '33ba9db');
     reset();
 });
 

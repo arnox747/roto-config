@@ -127,7 +127,7 @@ function makeBackend(calls, listeners, profiles, pluginGet, pluginIter, pluginCu
     return {
         on: (ev, cb) => { (listeners[ev] ||= []).push(cb); },
         onFrontendReady: async () => calls.push('onFrontendReady'),
-        getVersion: ok({ major: 4, minor: 0, patch: 0, commit: 'f4aa959' }),
+        getVersion: ok({ major: 4, minor: 1, patch: 0, commit: '33ba9db' }),
         getMode: ok({ mode: 'MIDI', firstVisibleControlIndex: 0 }),
         setMode: push('setMode'),
         midiGetCurrentSetup: ok({ setupIndex: 0, setupName: 'My Setup' }),

@@ -73,9 +73,9 @@ test('request sends the payload and resolves with decoded response data', async 
     const p = device.request(b);
     await new Promise(r => setImmediate(r));
     assert.deepEqual([...port.written[0]], [...b.payload]);
-    port.feed(okResponse([1, 2, 3, 0x66, 0x34, 0x61, 0x61, 0x39, 0x35, 0x39]));
+    port.feed(okResponse([1, 2, 3, 0x33, 0x33, 0x62, 0x61, 0x39, 0x64, 0x62]));
     const version = await p;
-    assert.deepEqual(version, { major: 1, minor: 2, patch: 3, commit: 'f4aa959' });
+    assert.deepEqual(version, { major: 1, minor: 2, patch: 3, commit: '33ba9db' });
 });
 
 test('error response 0xFD resolves via errorHandler, other codes reject', async () => {
