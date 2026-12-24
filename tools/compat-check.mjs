@@ -34,11 +34,19 @@ const formats = {
 let checks = 0;
 let failures = 0;
 
+// The device can hold a response and release it on the next transmission,
+// and a retried request can flush a duplicate frame. Pausing briefly after
+// each check lets any stray frame drain (into the empty-queue resync path)
+// before the next request is attributed — mirroring the app's paced flow.
+const SETTLE_MS = 120;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function check(name, fn, format = JSON.stringify) {
     checks++;
     try {
         const value = await fn();
         console.log(`ok    ${name}: ${format(value)}`);
+        await sleep(SETTLE_MS);
         return value;
     } catch (err) {
         failures++;
@@ -46,6 +54,7 @@ async function check(name, fn, format = JSON.stringify) {
             ? `protocol error code 0x${err.toString(16).padStart(2, '0')}`
             : (err?.message ?? String(err));
         console.log(`FAIL  ${name}: ${detail}`);
+        await sleep(SETTLE_MS);
         return undefined;
     }
 }
