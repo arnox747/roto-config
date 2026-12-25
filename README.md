@@ -6,6 +6,8 @@ feature set, plus a few extras (below), own code. Unlike the shipped app it
 bundles **no firmware** and never flashes the device — it only checks the
 device's firmware version on connect.
 
+![roto-config connected to a Roto Control: plugin list, device sprite with knobs and buttons, knob/button templates, and the control-settings editor](docs/screenshot.png)
+
 ## Relationship to ROTO-SETUP
 
 `/Applications/ROTO-SETUP.app` is `UNLICENSED`; this project does **not**
