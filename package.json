@@ -1,21 +1,29 @@
 {
   "name": "roto-config",
   "productName": "roto-config",
+  "desktopName": "roto-config",
   "version": "0.1.0",
   "description": "Clean-source companion app for the Melbourne Instruments Roto Control",
   "main": "backend/main.mjs",
-  "author": "roto-config",
+  "author": {
+    "name": "arnox747",
+    "email": "9597508+arnox747@users.noreply.github.com"
+  },
   "type": "module",
   "scripts": {
     "test": "node --test test/",
     "start": "electron .",
     "icon": "electron tools/icon/main.cjs",
+    "icon:ico": "electron tools/icon/make-ico.cjs",
     "build:mac": "electron-builder --mac",
-    "build:mac:local": "electron-builder --mac --config.mac.notarize=false"
+    "build:mac:local": "electron-builder --mac --config.mac.notarize=false",
+    "build:win": "electron-builder --win",
+    "build:linux": "electron-builder --linux"
   },
   "build": {
     "appId": "com.catray.roto-config",
     "productName": "roto-config",
+    "npmRebuild": false,
     "files": [
       "backend/**",
       "frontend/**",
@@ -38,6 +46,33 @@
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist",
       "notarize": true
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "${productName}-${version}-win-${arch}.${ext}",
+      "files": [
+        "!**/build/Release/**"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Music",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "artifactName": "${productName}-${version}-linux-x64.${ext}",
+      "syncDesktopName": true,
+      "files": [
+        "!**/build/Release/**"
+      ]
     }
   },
   "license": "MIT",

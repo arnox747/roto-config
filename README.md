@@ -8,6 +8,69 @@ device's firmware version on connect.
 
 ![roto-config connected to a Roto Control: plugin list, device sprite with knobs and buttons, knob/button templates, and the control-settings editor](docs/screenshot.png)
 
+## Install
+
+Prebuilt installers for macOS, Windows and Linux are attached to the
+[releases page](https://github.com/arnox747/roto-config/releases) — grab
+the file for your system:
+
+| System | File |
+|---|---|
+| macOS (Apple Silicon) | `roto-config-0.1.0-arm64.dmg` |
+| Windows (x64) | `roto-config-0.1.0-win-x64.exe` |
+| Linux (x64) | `roto-config-0.1.0-linux-x64.AppImage` or `roto-config-0.1.0-linux-x64.deb` |
+
+### macOS
+
+1. Open the DMG and drag **roto-config** into **Applications**.
+2. **Before the first launch**, clear the quarantine flag. The app is only
+   ad-hoc signed (no paid Apple certificate), and macOS 26 deletes
+   quarantined ad-hoc app bundles:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/roto-config.app
+   ```
+
+3. Launch **roto-config** and plug in the Roto Control over USB.
+
+(The `.zip` release works the same way: unzip, move to Applications, run
+the `xattr` step, launch.)
+
+### Windows
+
+1. Run `roto-config-0.1.0-win-x64.exe` — it installs per-user, no
+   administrator rights needed.
+2. The build is unsigned, so on first run SmartScreen shows **"Windows
+   protected your PC"**: click **More info** → **Run anyway**.
+3. Plug in the Roto Control; its serial port shows up as a COM port and
+   the app connects automatically.
+
+### Linux
+
+AppImage (any distribution):
+
+```sh
+chmod +x roto-config-0.1.0-linux-x64.AppImage
+./roto-config-0.1.0-linux-x64.AppImage
+```
+
+Debian/Ubuntu package:
+
+```sh
+sudo apt install ./roto-config-0.1.0-linux-x64.deb
+```
+
+The device appears as `/dev/ttyACM*`. If the app cannot open the port,
+add your user to the serial group and log in again:
+
+```sh
+sudo usermod -aG dialout $USER
+```
+
+> The installers are built for device firmware **v4.1.0** (`33ba9db`).
+> Other firmware versions still connect, but the app warns that it was
+> built against a different one.
+
 ## Relationship to ROTO-SETUP
 
 `/Applications/ROTO-SETUP.app` is `UNLICENSED`; this project does **not**
@@ -59,7 +122,8 @@ equivalent here yet.
 
 ## Requirements
 
-- macOS
+- macOS, Windows or Linux (the app itself is cross-platform; development
+  and hardware testing happen on macOS)
 - Node.js 20+ (Node 26 npm blocks native postinstall scripts by default —
   the approved scripts are recorded in `package.json` `allowScripts`)
 
@@ -89,18 +153,76 @@ With no device connected the app opens normally, shows
 >
 > (or install on a non-managed machine, where no re-signing is needed)
 
-## Build the macOS app
+## Building the installers
 
 ```sh
-npm run icon        # renders build/icon-1024.png via Electron (then rebuild
-                    # build/icon.icns with sips/iconutil if the artwork changes)
-npm run build:mac   # electron-builder -> dist/roto-config-<ver>-arm64.dmg + .zip
+npm run icon            # renders build/icon-1024.png via Electron; after
+                        # artwork changes also refresh build/icon.icns
+                        # (sips/iconutil) and build/icon.ico
+                        # (npm run icon:ico)
+npm run build:mac:local # macOS   -> dist/roto-config-<ver>-arm64.dmg + .zip
+npm run build:win       # Windows -> dist/roto-config-<ver>-win-x64.exe
+npm run build:linux     # Linux   -> dist/roto-config-<ver>-linux-x64.AppImage + .deb
 ```
 
+Windows and Linux cross-build from macOS. The native `serialport`/`usb`
+modules are N-API packages that ship prebuilds for win32-x64 and
+linux-x64, so no compiler toolchain or Wine is needed. Two build options
+make the cross-build work (both already set in `package.json`):
+
+- `"npmRebuild": false` — skips `@electron/rebuild`, which otherwise tries
+  (and fails) to compile the natives from source for a foreign platform.
+- `win.files` / `linux.files` exclude `**/build/Release/**`, so the
+  platform-specific `build/Release` binaries compiled on the host don't end
+  up in the package. At runtime `node-gyp-build` then loads the matching
+  `prebuilds/<platform>-<arch>/node.napi.*.node` from the app's unpacked
+  `node_modules` (N-API prebuilds are runtime-agnostic — they load fine
+  under Electron, and the linux prebuilds statically link libusb).
+
+Run the builds with `CSC_IDENTITY_AUTO_DISCOVERY=false` when no signing
+certificate is configured, so electron-builder skips signing instead of
+failing:
+
+```sh
+CSC_IDENTITY_AUTO_DISCOVERY=false npm run build:win
+CSC_IDENTITY_AUTO_DISCOVERY=false npm run build:linux
+```
+
+### macOS ad-hoc sign + repack
+
+Without a certificate electron-builder skips signing entirely, and the
+dmg/zip it writes then contain the unsigned app. After `build:mac:local`,
+sign the app and repack both artifacts (the commands below assume version
+0.1.0 on arm64):
+
+```sh
+APP=dist/mac-arm64/roto-config.app
+codesign --force --deep --sign - --options runtime \
+  --entitlements build/entitlements.mac.plist "$APP"
+
+# zip
+(cd dist/mac-arm64 && ditto -c -k --sequesterRsrc --keepParent \
+  roto-config.app ../roto-config-0.1.0-arm64-mac.zip)
+
+# dmg: stage the app + an Applications symlink, then image it
+rm -rf dist/dmg-staging && mkdir dist/dmg-staging
+ditto "$APP" dist/dmg-staging/roto-config.app
+ln -s /Applications dist/dmg-staging/Applications
+hdiutil create -volname "roto-config" -srcfolder dist/dmg-staging \
+  -ov -format UDZO dist/roto-config-0.1.0-arm64.dmg
+rm -rf dist/dmg-staging
+```
+
+Verify before distributing: `codesign --verify --strict` on the app (also
+after a zip/dmg round-trip) and a launch test.
+
 The packaged app reads `firmware/` from `Contents/Resources` (handled by
-`firmware-manager.mjs`'s packaged-mode path), and the native `serialport`/
-`usb` modules are rebuilt for Electron's ABI and unpacked from the asar
-automatically.
+`firmware-manager.mjs`'s packaged-mode path). All `.node` files are
+unpacked from the asar automatically (`asarUnpack`), and the native
+`serialport`/`usb` modules are N-API, so their prebuilt binaries load
+under Electron without an ABI rebuild: macOS uses the `build/Release`
+binaries compiled on the host, Windows/Linux use the bundled
+`prebuilds/` (see above).
 
 ### Code signing (required on modern macOS)
 
@@ -219,6 +341,8 @@ docs/
 - **No firmware flashing.** The app never talks to pico-boot and bundles no
   `.uf2`; a version mismatch is a warning, not an update. Flashing firmware
   is done with the shipped ROTO-SETUP or any RP2040 flasher.
-- **macOS only (v1).** The debug console port and the DAW-side
+- **Cross-platform app, macOS-first testing.** Installers ship for
+  macOS (arm64), Windows (x64) and Linux (x64); hardware verification
+  runs on macOS. The debug console port and the DAW-side
   (Ableton/Bitwig) scripts are out of scope.
 - Full design: `docs/superpowers/specs/2026-11-22-roto-config-design.md`.
